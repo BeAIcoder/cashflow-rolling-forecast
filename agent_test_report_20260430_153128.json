@@ -1,0 +1,178 @@
+{
+  "summary": {
+    "total": 10,
+    "passed": 10,
+    "failed": 0,
+    "pending": 0,
+    "start_time": "2026-04-30T15:31:28.399525",
+    "end_time": "2026-04-30T15:31:28.427038"
+  },
+  "results": [
+    {
+      "test_name": "TC-01 简单数学运算",
+      "status": "PASSED",
+      "duration_ms": 0.0,
+      "expected": null,
+      "actual": 30,
+      "error": null,
+      "details": [
+        "函数 test_simple_math 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-02 字符串处理",
+      "status": "PASSED",
+      "duration_ms": 0.01,
+      "expected": null,
+      "actual": "HELLO TRAE 智能体",
+      "error": null,
+      "details": [
+        "函数 test_string_manipulation 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-03 列表推导式",
+      "status": "PASSED",
+      "duration_ms": 0.12,
+      "expected": null,
+      "actual": [
+        2,
+        3,
+        5,
+        7,
+        11,
+        13,
+        17,
+        19,
+        23,
+        29,
+        31,
+        37,
+        41,
+        43,
+        47,
+        53,
+        59,
+        61,
+        67,
+        71,
+        73,
+        79,
+        83,
+        89,
+        97
+      ],
+      "error": null,
+      "details": [
+        "函数 test_list_comprehension 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-04 嵌套字典逻辑",
+      "status": "PASSED",
+      "duration_ms": 0.01,
+      "expected": null,
+      "actual": {
+        "Alice": 87.66666666666667,
+        "Bob": 80.0,
+        "Charlie": 93.66666666666667
+      },
+      "error": null,
+      "details": [
+        "函数 test_dict_nested_logic 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-05 文件 I/O 模拟",
+      "status": "PASSED",
+      "duration_ms": 27.19,
+      "expected": null,
+      "actual": {
+        "key": "value",
+        "numbers": [
+          1,
+          2,
+          3
+        ],
+        "nested": {
+          "a": 1
+        }
+      },
+      "error": null,
+      "details": [
+        "函数 test_file_io_simulation 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-06 错误处理机制",
+      "status": "PASSED",
+      "duration_ms": 0.01,
+      "expected": null,
+      "actual": "除数不能为零",
+      "error": null,
+      "details": [
+        "函数 test_error_handling 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-07 递归逻辑",
+      "status": "PASSED",
+      "duration_ms": 0.02,
+      "expected": null,
+      "actual": 55,
+      "error": null,
+      "details": [
+        "函数 test_recursive_logic 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-08 Lambda组合",
+      "status": "PASSED",
+      "duration_ms": 0.01,
+      "expected": null,
+      "actual": [
+        "PRODUCT_A",
+        "PRODUCT_C"
+      ],
+      "error": null,
+      "details": [
+        "函数 test_lambda_map_filter 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-09 类实例化",
+      "status": "PASSED",
+      "duration_ms": 0.04,
+      "expected": null,
+      "actual": [
+        "5 + 3 = 8"
+      ],
+      "error": null,
+      "details": [
+        "函数 test_class_instantiation 执行成功"
+      ]
+    },
+    {
+      "test_name": "TC-10 生成器表达式",
+      "status": "PASSED",
+      "duration_ms": 0.01,
+      "expected": null,
+      "actual": [
+        0,
+        4,
+        16,
+        36,
+        64,
+        100,
+        144,
+        196,
+        256,
+        324
+      ],
+      "error": null,
+      "details": [
+        "函数 test_generator_expression 执行成功"
+      ]
+    }
+  ]
+}

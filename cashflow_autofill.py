@@ -65,6 +65,10 @@ DEFAULT_INCOME_POLICY = "whole_lease_operator"
 DEFAULT_OWNER_LEDGER_KEYWORDS = ["项目"]
 DEFAULT_OPERATOR_LEDGER_KEYWORDS = ["商业管理有限公司"]
 FORMAL_TEMPLATE_KEYWORDS = ["上月提交", "现金流量", "滚动预测"]
+# 上月模板（历史计划/实际/预测计划滚动来源）的文件名标记
+PREV_TEMPLATE_MARKERS = ["上报版", "上月", "提交", "用来比对"]
+# 工具自身输出文件标记，识别模板时必须排除，防止把输出误当输入
+TOOL_OUTPUT_MARKERS = ["已填报", "计算取数复核", "填报报告"]
 INCOME_POLICY_LABELS = {
     "whole_lease_operator": "整租项目（经营收入归乙方）",
     "split_by_ledger": "按账簿识别甲方/乙方",
@@ -106,12 +110,35 @@ PRIMARY_RULES = [
     {
         "kind": "income",
         "category_name": "主营业务收入",
-        "include_any": ["租金", "综合管理费", "物业", "固定点位", "待清算商户款项", "POS"],
+        "include_any": ["租金", "综合管理费", "物业", "固定点位"],
     },
     {
         "kind": "income",
         "category_name": "其他业务收入",
         "include_any": ["燃气", "利息", "营业外", "利得", "结息"],
+    },
+    {
+        "kind": "income",
+        "category_name": "其他业务收入",
+        # 营销推广费收入、待确认款项收入：非租金主营，单独归"乙方其他业务收入"，不与租金混在一起
+        "row_key": "乙方（云泰方）|其他业务收入",
+        "include_any": ["营销推广费"],
+        "exclude_any": ["租金", "综合管理费", "固定点位"],
+    },
+    {
+        "kind": "income",
+        "category_name": "其他业务收入",
+        # 对方科目纯"其他应付款_待确认款项"（非预收账款租金）的收入，归"乙方其他业务收入"
+        "row_key": "乙方（云泰方）|其他业务收入",
+        "include_any": ["待确认款项"],
+        "exclude_any": ["预收账款", "租金", "综合管理费", "固定点位"],
+    },
+    {
+        "kind": "income",
+        "category_name": "其他业务收入",
+        # 工会划拨资金（与M03"收到其他经营现金"对齐，保证对账完全对平）
+        "row_key": "乙方（云泰方）|其他业务收入",
+        "include_any": ["工会划拨"],
     },
     {
         "kind": "income",
@@ -160,7 +187,21 @@ PRIMARY_RULES = [
         "kind": "expense",
         "row_key": "租金支出",
         "category_name": "业主租金支出",
-        "include_any": ["业主租金", "业主方租金", "场地租金", "项目场地租金", "房屋租金", "整租租金", "业主整租租金"],
+        "include_any": [
+            "业主租金",
+            "业主方租金",
+            "场地租金",
+            "项目场地租金",
+            "房屋租金",
+            "整租租金",
+            "业主整租租金",
+            # 外部业主场地/房屋租赁（摘要用"租赁"而非"租金"，如"牌坊外场地租赁费用"）
+            "场地租赁",
+            "房屋租赁",
+            "租赁付款额",
+            "租赁费",
+            "租赁费用",
+        ],
         "exclude_any": ["宿舍", "保证金", "押金"],
     },
     {
@@ -281,12 +322,8 @@ PRIMARY_RULES = [
         "row_key": "税金支出",
         "category_name": "税金支出",
         "include_any": ["税", "个税", "所得税"],
-    },
-    {
-        "kind": "expense",
-        "row_key": "公共事业费",
-        "category_name": "公共事业费",
-        "include_any": ["水费", "电费", "水电", "燃气"],
+        # 对方科目含"应交税费"（如进项税）常见于采购/活动付款，摘要无"税"时不算税金支出
+        "exclude_any": ["进项税", "销项税", "待认证进项税额"],
     },
     {
         "kind": "expense",
@@ -388,6 +425,8 @@ class SourceFiles:
     voucher_file: Path | None = None
     fssc_file: Path | None = None
     prev_template_file: Path | None = None
+    other_funds_file: Path | None = None
+    m03_file: Path | None = None
 
 
 @dataclass
@@ -405,6 +444,7 @@ class RunConfig:
     owner_ledger_keywords: list[str] = field(default_factory=lambda: DEFAULT_OWNER_LEDGER_KEYWORDS.copy())
     operator_ledger_keywords: list[str] = field(default_factory=lambda: DEFAULT_OPERATOR_LEDGER_KEYWORDS.copy())
     prev_template_file: Path | None = None
+    other_funds_file: Path | None = None
 
 
 @dataclass
@@ -419,11 +459,12 @@ class RunResult:
     manual_review_df: pd.DataFrame
     classified_df: pd.DataFrame
     actual_column_name: str
+    roll_forward_summary: dict = field(default_factory=dict)
 
 
 def default_actual_month() -> int:
-    today = datetime.now()
-    return 12 if today.month == 1 else today.month - 1
+    # 滚动预测在月末编制，填的是"当月实际"（如8月末编制9-2月表，回填8月实际）
+    return datetime.now().month
 
 
 def get_app_base_dir() -> Path:
@@ -510,6 +551,17 @@ def main() -> int:
     return 0
 
 
+def validate_template_file(template_path: Path) -> None:
+    """预检查模板文件格式是否正确。"""
+    wb = load_workbook(template_path)
+    try:
+        select_prediction_sheet(wb)
+    except ValueError as e:
+        raise ValueError(f"模板文件校验失败：{e}") from e
+    finally:
+        wb.close()
+
+
 def run_autofill(config: RunConfig) -> RunResult:
     if not config.actual_month:
         config.actual_month = default_actual_month()
@@ -522,13 +574,26 @@ def run_autofill(config: RunConfig) -> RunResult:
         template_file=config.template_file,
         rules_file=config.rules_file,
         prev_template_file=config.prev_template_file,
+        other_funds_file=config.other_funds_file,
     )
     if source_files.prev_template_file:
         print(f"发现上月模板: {source_files.prev_template_file.name}")
+        validate_template_file(source_files.prev_template_file)
     else:
         print("未发现上月模板，跳过计划列滚动填充")
 
-    transactions = read_bank_ledger(source_files.bank_file)
+    validate_template_file(source_files.template_file)
+    # 合并读取银行存款 + 其他货币资金(1012)辅助账（8月SPEC口径：1002 + 1012）
+    # 双账齐备时，银行存款账的 POS 归集转账与其他货币账的商户收款是镜像，剔除避免重复计
+    has_other_funds = source_files.other_funds_file is not None
+    transactions = read_bank_ledger(source_files.bank_file, remove_pos_transfer=has_other_funds)
+    if source_files.other_funds_file:
+        print(f"发现其他货币资金辅助账: {source_files.other_funds_file.name}")
+        other_transactions = read_other_funds_ledger(source_files.other_funds_file)
+        transactions = pd.concat([transactions, other_transactions], ignore_index=True)
+        transactions = transactions.drop_duplicates(
+            subset=["日期", "核算账簿", "凭证号", "摘要", "amount_yuan"], keep="first"
+        ).reset_index(drop=True)
     voucher_df = read_voucher_list(source_files.voucher_file)
     transactions = enrich_transactions_with_voucher_context(transactions, voucher_df)
     transactions = filter_ledgers(
@@ -554,11 +619,35 @@ def run_autofill(config: RunConfig) -> RunResult:
         prev_template_path=source_files.prev_template_file,
         actual_month=config.actual_month,
     )
-    if roll_records["主表"] or roll_records["副表"] or roll_records["期末应收"]:
-        total_main = len(roll_records["主表"])
-        total_sub = len(roll_records["副表"])
-        total_end = len(roll_records["期末应收"])
-        print(f"计划列滚动填充完成: 主表{total_main}格, 副表{total_sub}格, 期末应收{total_end}格")
+    total_main = len(roll_records["主表"])
+    total_sub = len(roll_records["副表"])
+    total_end = len(roll_records["期末应收"])
+    roll_total = total_main + total_sub + total_end
+
+    roll_warning = ""
+    if source_files.prev_template_file is None:
+        roll_warning = (
+            "警告：未识别到上月模板，历史计划/实际列与预测计划列均未滚动填充，"
+            "输出仅有本月实际数据！请将上月上报版模板放入数据源目录后重跑。"
+        )
+    elif roll_total == 0:
+        roll_warning = (
+            f"警告：已识别上月模板 {source_files.prev_template_file.name}，"
+            "但滚动填充写入0格，请检查该模板数据区是否为空（可能是拿错了模板文件）。"
+        )
+    if roll_warning:
+        print(roll_warning)
+    else:
+        print(f"计划列滚动填充完成: 主表{total_main}格, 副表{total_sub}格, 月末应收{total_end}格")
+
+    roll_forward_summary = {
+        "prev_template": str(source_files.prev_template_file) if source_files.prev_template_file else "",
+        "prev_template_name": source_files.prev_template_file.name if source_files.prev_template_file else "",
+        "cells_main": total_main,
+        "cells_subtable": total_sub,
+        "cells_receivable_end": total_end,
+        "warning": roll_warning,
+    }
 
     summary_df, template_fill_df, variance_df, manual_review_df, actual_column_name = write_output_workbook(
         template_path=source_files.template_file,
@@ -567,6 +656,30 @@ def run_autofill(config: RunConfig) -> RunResult:
         actual_month=config.actual_month,
         income_policy=config.income_policy,
     )
+
+    # M03 现金流量表对账校验：经营收入 vs 模板收入、净增加额 vs 模板净现金流
+    m03_data = read_m03_cashflow(source_files.m03_file)
+    if m03_data:
+        template_net = compute_template_net_cashflow(workbook_output, config.actual_month)
+        # 模板收入小计(行13) 对应 M03 经营活动现金流入小计（含销售商品+收到其他经营）
+        template_revenue_yuan = _template_revenue(workbook_output, config.actual_month)
+        m03_reconcile = {
+            "m03_file": str(source_files.m03_file),
+            "m03_sales_inflow": m03_data.get("sales_inflow"),
+            "m03_operating_inflow": m03_data.get("operating_inflow"),
+            "m03_operating_net": m03_data.get("operating_net"),
+            "m03_net_increase": m03_data.get("net_increase"),
+            "template_revenue": template_revenue_yuan,
+            "template_net": template_net,
+        }
+        if m03_data.get("operating_inflow") and template_revenue_yuan:
+            m03_reconcile["sales_diff"] = template_revenue_yuan - m03_data["operating_inflow"]
+        if m03_data.get("net_increase") and template_net is not None:
+            m03_reconcile["net_diff"] = template_net - m03_data["net_increase"]
+        roll_forward_summary["m03_reconcile"] = m03_reconcile
+        if m03_reconcile.get("sales_diff") is not None and abs(m03_reconcile["sales_diff"]) > 20000:
+            print(f"[M03对账] 模板收入 {template_revenue_yuan:,.0f} vs M03经营流入 {m03_data['operating_inflow']:,.0f}，"
+                  f"差异 {m03_reconcile['sales_diff']:,.0f} 元（>2万），请核对分类")
     write_markdown_report(
         report_path=report_output,
         source_files=source_files,
@@ -583,6 +696,7 @@ def run_autofill(config: RunConfig) -> RunResult:
         income_policy=config.income_policy,
         owner_ledger_keywords=config.owner_ledger_keywords,
         operator_ledger_keywords=config.operator_ledger_keywords,
+        roll_forward_summary=roll_forward_summary,
     )
     write_audit_workbook(
         output_path=audit_output,
@@ -609,6 +723,7 @@ def run_autofill(config: RunConfig) -> RunResult:
         manual_review_df=manual_review_df,
         classified_df=classified,
         actual_column_name=actual_column_name,
+        roll_forward_summary=roll_forward_summary,
     )
 
 
@@ -619,12 +734,25 @@ def discover_source_files(
     template_file: Path | None,
     rules_file: Path | None,
     prev_template_file: Path | None = None,
+    other_funds_file: Path | None = None,
 ) -> SourceFiles:
     bank_path = resolve_optional_file(bank_file, source_dir, ["银行存款辅助明细账"], [".xlsx", ".xls"])
     template_path = resolve_template_file(template_file, base_dir, source_dir)
     rules_path = resolve_optional_file(rules_file, base_dir, ["分类规则"], [".csv"])
     voucher_path = find_first_file(source_dir, ["凭证列表"], [".xlsx", ".xls"])
     fssc_path = find_first_file(source_dir, ["fssc"], [".xlsx", ".xls"])
+    # M03 现金流量表：对账基准（经营流入/净增加额），可选
+    m03_path = find_first_file(source_dir, ["M03"], [".xlsx", ".xls"]) or find_first_file(
+        source_dir, ["现金流量表"], [".xlsx", ".xls"]
+    )
+
+    # 其他货币资金(1012)辅助明细账：POS商户收款、POS手续费、POS在途归集
+    # （可选，存在时与银行存款账合并，口径才完整——8月SPEC：银行存款1002 + 其他货币资金1012）
+    other_funds_path: Path | None = None
+    if other_funds_file:
+        other_funds_path = other_funds_file.resolve()
+    else:
+        other_funds_path = find_first_file(source_dir, ["其他货币资金"], [".xlsx", ".xls"])
 
     prev_template_path: Path | None = None
     if prev_template_file:
@@ -639,6 +767,8 @@ def discover_source_files(
         voucher_file=voucher_path,
         fssc_file=fssc_path,
         prev_template_file=prev_template_path,
+        other_funds_file=other_funds_path,
+        m03_file=m03_path,
     )
 
 
@@ -661,6 +791,14 @@ def resolve_template_file(explicit_file: Path | None, base_dir: Path, source_dir
     return template_path
 
 
+def _is_excel_lock_file(path: Path) -> bool:
+    return path.name.startswith("~$")
+
+
+def _is_tool_output_file(path: Path) -> bool:
+    return any(marker in path.name for marker in TOOL_OUTPUT_MARKERS)
+
+
 def find_preferred_template_in_source(source_dir: Path) -> Path | None:
     if not source_dir.exists():
         return None
@@ -668,11 +806,23 @@ def find_preferred_template_in_source(source_dir: Path) -> Path | None:
     candidates = [
         path
         for path in source_dir.glob("*.xlsx")
-        if "现金流量" in path.name and "滚动预测" in path.name and "用来比对" not in path.name
+        if "现金流量" in path.name
+        and "滚动预测" in path.name
+        and "用来比对" not in path.name
+        and not _is_excel_lock_file(path)
+        and not _is_tool_output_file(path)
     ]
     if not candidates:
         return None
-    candidates.sort(key=lambda item: (-item.stat().st_mtime, len(item.name), item.name))
+    # 优先选不带"上报版/上月/提交"标记的文件作为本月模板（防止把上月上报版当成当前模板）
+    candidates.sort(
+        key=lambda item: (
+            any(marker in item.name for marker in PREV_TEMPLATE_MARKERS),
+            -item.stat().st_mtime,
+            len(item.name),
+            item.name,
+        )
+    )
     return candidates[0].resolve()
 
 
@@ -680,22 +830,44 @@ def find_prev_template(source_dir: Path, current_template: Path) -> Path | None:
     if not source_dir.exists():
         return None
 
-    candidates = [
+    current_resolved = current_template.resolve()
+
+    def is_prev_candidate(path: Path) -> bool:
+        return (
+            "现金流量" in path.name
+            and "滚动预测" in path.name
+            and not _is_excel_lock_file(path)
+            and not _is_tool_output_file(path)
+            and path.resolve() != current_resolved
+        )
+
+    # 1) 源目录内带"上报版/上月/提交/用来比对"标记的文件（历次上月提交版本）
+    named_candidates = [
         path
         for path in source_dir.glob("*.xlsx")
-        if "现金流量" in path.name and "滚动预测" in path.name and "用来比对" in path.name
+        if is_prev_candidate(path) and any(marker in path.name for marker in PREV_TEMPLATE_MARKERS)
     ]
-    if candidates:
-        candidates.sort(key=lambda item: (-item.stat().st_mtime, len(item.name), item.name))
-        return candidates[0].resolve()
+    if named_candidates:
+        named_candidates.sort(key=lambda item: (-item.stat().st_mtime, len(item.name), item.name))
+        return named_candidates[0].resolve()
 
+    # 2) 源目录内除当前模板外的其他滚动预测模板（如上月模板未按约定命名）
+    other_candidates = [path for path in source_dir.glob("*.xlsx") if is_prev_candidate(path)]
+    if other_candidates:
+        other_candidates.sort(key=lambda item: (-item.stat().st_mtime, len(item.name), item.name))
+        return other_candidates[0].resolve()
+
+    # 3) 兜底：源目录的父目录（旧版目录布局）
     parent_dir = source_dir.parent
     if parent_dir.exists():
         parent_candidates = [
             path
             for path in parent_dir.glob("*.xlsx")
-            if "现金流量" in path.name and "滚动预测" in path.name
-            and path.resolve() != current_template.resolve()
+            if "现金流量" in path.name
+            and "滚动预测" in path.name
+            and not _is_excel_lock_file(path)
+            and not _is_tool_output_file(path)
+            and path.resolve() != current_resolved
         ]
         if parent_candidates:
             parent_candidates.sort(key=lambda item: (-item.stat().st_mtime, len(item.name), item.name))
@@ -743,6 +915,8 @@ def find_first_file_from_dirs(
         for path in directory.rglob("*"):
             if not path.is_file():
                 continue
+            if _is_excel_lock_file(path):
+                continue
             if path.suffix.lower() not in suffixes_normalized:
                 continue
             name = path.name.lower()
@@ -756,7 +930,7 @@ def find_first_file_from_dirs(
     return None
 
 
-def read_bank_ledger(path: Path) -> pd.DataFrame:
+def read_bank_ledger(path: Path, remove_pos_transfer: bool = False) -> pd.DataFrame:
     raw = pd.read_excel(path, sheet_name=0, header=None)
     header_row = detect_bank_ledger_header_row(raw)
     headers = [str(value).strip() if pd.notna(value) else "" for value in raw.iloc[header_row].tolist()]
@@ -774,6 +948,20 @@ def read_bank_ledger(path: Path) -> pd.DataFrame:
 
     data["kind"] = data.apply(detect_cash_direction, axis=1)
     data = data[data["kind"].isin(["income", "expense"])].copy()
+
+    # 双账合并时剔除"待清算商户款项…转账"（不含手续费）：这是 POS 商户资金从
+    # 其他货币资金(1012)归集到银行存款的镜像划转，真实商户收入已在其他货币资金账的
+    # "收到(XX)款项"里体现，剔除避免重复计。带"手续费"的真实支出不剔除。
+    # 仅银行存款账时（remove_pos_transfer=False）保留，作为 POS 入账现金流计入收入。
+    if remove_pos_transfer:
+        data = data[
+            ~(
+                data["摘要"].str.contains("待清算商户款项", na=False)
+                & data["摘要"].str.contains("转账", na=False)
+                & ~data["摘要"].str.contains("手续费", na=False)
+            )
+        ].copy()
+
     data["amount_yuan"] = data.apply(
         lambda row: row["借方本币"] if row["kind"] == "income" else row["贷方本币"],
         axis=1,
@@ -781,6 +969,149 @@ def read_bank_ledger(path: Path) -> pd.DataFrame:
     data["日期"] = pd.to_datetime(data["日期"], errors="coerce")
     data = data[data["日期"].notna()].copy()
     return data
+
+
+def read_other_funds_ledger(path: Path) -> pd.DataFrame:
+    """读取其他货币资金(1012)辅助明细账，与银行存款账结构一致。
+
+    口径（8月SPEC）：辅助明细账 = 银行存款1002 + 其他货币资金1012。
+    其他货币资金账里的 POS 商户收款（借，对方科目为预收账款_租金/综合/固定/燃气等）
+    是真实商户收入，计入模板；"待清算商户款项转账"是 POS 资金归集到银行的镜像，
+    其商户收入源头已在本账的"收到(XX)款项"里体现，故此处剔除该镜像避免重复。
+    """
+    raw = pd.read_excel(path, sheet_name=0, header=None)
+    header_row = detect_bank_ledger_header_row(raw)
+    headers = [str(value).strip() if pd.notna(value) else "" for value in raw.iloc[header_row].tolist()]
+    data = raw.iloc[header_row + 1 :].copy()
+    data = data.iloc[:, : len(headers)]
+    data.columns = headers
+    data = normalize_bank_ledger_columns(data)
+    data = data[data["日期"].notna()].copy()
+
+    for column in ["借方本币", "贷方本币", "余额本币"]:
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0.0)
+
+    data["摘要"] = data["摘要"].astype(str).str.strip()
+    data = data[~data["摘要"].isin(EXCLUDED_TEXTS)].copy()
+
+    data["kind"] = data.apply(detect_cash_direction, axis=1)
+    data = data[data["kind"].isin(["income", "expense"])].copy()
+
+    # 剔除"待清算商户款项…转账"（POS 资金从本账归集到银行存款的镜像划转）：
+    # 商户收入源头在本账"收到(XX)款项"里，剔除避免与银行存款账的归集重复计。
+    # 注意：带"手续费"的是真实支出（归其他业务支出），不能剔除。
+    data = data[
+        ~(
+            data["摘要"].str.contains("待清算商户款项", na=False)
+            & data["摘要"].str.contains("转账", na=False)
+            & ~data["摘要"].str.contains("手续费", na=False)
+        )
+    ].copy()
+
+    data["amount_yuan"] = data.apply(
+        lambda row: row["借方本币"] if row["kind"] == "income" else row["贷方本币"],
+        axis=1,
+    )
+    data["日期"] = pd.to_datetime(data["日期"], errors="coerce")
+    data = data[data["日期"].notna()].copy()
+    return data
+
+
+def read_m03_cashflow(path: Path | None) -> dict[str, float]:
+    """读取 M03 现金流量表的关键对账项（本月金额列）。
+
+    返回 {key: 金额(元)}：
+      sales_inflow     销售商品、提供劳务收到的现金
+      operating_inflow 经营活动现金流入小计
+      operating_outflow 经营活动现金流出小计
+      operating_net    经营活动产生的现金流量净额
+      net_increase     现金及现金等价物净增加额
+    """
+    if path is None or not path.exists():
+        return {}
+
+    result: dict[str, float] = {}
+    wb = load_workbook(path, data_only=True, read_only=True)
+    try:
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            for row in ws.iter_rows(values_only=True):
+                if not row:
+                    continue
+                # M03 为左右双栏：A列(经营)+F列(投资/筹资/净增加额)，都可能是项目名
+                for label_col, val_col in ((0, 1), (5, 6)):
+                    if len(row) <= val_col:
+                        continue
+                    label = str(row[label_col]).strip() if row[label_col] is not None else ""
+                    if not label:
+                        continue
+                    value = None
+                    for cell in row[val_col : min(val_col + 4, len(row))]:
+                        if isinstance(cell, (int, float)) and cell != 0:
+                            value = cell
+                            break
+                    if value is None:
+                        continue
+                    value = float(value)
+                    if "销售商品" in label and "收到" in label:
+                        result["sales_inflow"] = value
+                    elif "经营活动现金流入小计" in label:
+                        result["operating_inflow"] = value
+                    elif "经营活动现金流出小计" in label:
+                        result["operating_outflow"] = value
+                    elif "经营活动产生的现金流量净额" in label:
+                        result["operating_net"] = value
+                    elif "现金及现金等价物净增加额" in label:
+                        result["net_increase"] = value
+    finally:
+        wb.close()
+    return result
+
+
+def _template_revenue(workbook_path: Path, actual_month: int) -> float:
+    """模板实际列的经营收入小计（行13 = SUM(行8:12)，即乙方租金/物业等经营收入，元）。"""
+    try:
+        wb = load_workbook(workbook_path, data_only=True, read_only=True)
+        try:
+            ws = select_prediction_sheet(wb)
+            actual_col = detect_actual_column(ws, actual_month)
+            revenue = 0.0
+            for r in [8, 9, 10, 11, 12]:
+                v = ws.cell(r, actual_col).value
+                revenue += float(v) if isinstance(v, (int, float)) else 0.0
+            return round(revenue * 10000, 2)
+        finally:
+            wb.close()
+    except Exception:
+        return 0.0
+
+
+def compute_template_net_cashflow(workbook_path: Path, actual_month: int) -> float | None:
+    """从填报后的模板计算净现金流（元）。返回 None 表示找不到实际列。"""
+    try:
+        wb = load_workbook(workbook_path, data_only=True, read_only=True)
+        try:
+            ws = select_prediction_sheet(wb)
+            actual_col = detect_actual_column(ws, actual_month)
+            # 模板行语义：收入小计(行13)=SUM(8:12)，支出合计(行27)=24+25+26，净现金流(行28)=行13-行27
+            revenue = 0.0
+            for r in [8, 9, 10, 11, 12]:
+                v = ws.cell(r, actual_col).value
+                revenue += float(v) if isinstance(v, (int, float)) else 0.0
+            expense = 0.0
+            for r in [14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 25, 26]:
+                v = ws.cell(r, actual_col).value
+                expense += float(v) if isinstance(v, (int, float)) else 0.0
+            owner_rev = 0.0
+            for r in [5, 6]:
+                v = ws.cell(r, actual_col).value
+                owner_rev += float(v) if isinstance(v, (int, float)) else 0.0
+            net = owner_rev + revenue - expense
+            return round(net * 10000, 2)
+        finally:
+            wb.close()
+    except Exception:
+        return None
 
 
 def detect_bank_ledger_header_row(raw: pd.DataFrame) -> int:
@@ -1187,7 +1518,7 @@ def classify_single_row(
     kind = str(row["kind"])
     ledger_side = str(row.get("ledger_side", "operator"))
 
-    if should_exclude_transaction(text):
+    if should_exclude_transaction(text, counterpart_account=str(row.get("对方科目名称", ""))):
         return "EXCLUDE", "排除", "排除规则: 内部往来或冲回项", True
 
     for rule in PRIMARY_RULES:
@@ -1231,12 +1562,16 @@ def classify_single_row(
     return None, None, None, False
 
 
-def should_exclude_transaction(text: str) -> bool:
+def should_exclude_transaction(text: str, counterpart_account: str = "") -> bool:
+    # 排除原则：只排除公司内部资金往来/划拨，以及冲回/结转类非现金收支
+    # "待确认款项"只是科目暂挂（对方科目可能为外部单位），不是内部往来，不在此排除，
+    # 由分类规则按摘要/对方科目继续归入对应科目（如待清算商户款项归租金收入）
     if any(keyword in text for keyword in EXCLUSION_KEYWORDS):
         return True
 
-    if "待确认款项" in text and not any(keyword in text for keyword in ["退回", "返还", "冲回"]):
-        return True
+    # 注意：待清算商户款项"转账"是实际入账的现金流（POS商户资金从其他货币资金归集到
+    # 银行存款），不是排除项。合并双账时其镜像已在 read_other_funds_ledger 中剔除，
+    # 这里保留银行存款账上的归集收入，避免漏计。带"手续费"的真实支出由其他业务支出规则处理。
 
     return False
 
@@ -1510,7 +1845,12 @@ def select_prediction_sheet(workbook) -> Worksheet:
     for sheet_name in workbook.sheetnames:
         if "滚动预测" in sheet_name:
             return workbook[sheet_name]
-    raise ValueError("模板中未找到包含“滚动预测”的工作表。")
+    available = "、".join(workbook.sheetnames)
+    raise ValueError(
+        f"模板中未找到包含'滚动预测'的工作表。\n"
+        f"该文件中实际包含的工作表为：{available}\n"
+        f"请确认您选择的是现金流量滚动预测模板，而非资金计划表或其他文件。"
+    )
 
 
 def detect_actual_column(worksheet: Worksheet, actual_month: int) -> int:
@@ -1585,113 +1925,178 @@ PLAN_ROW_RANGE = (5, 28)
 SUBTABLE_ROW_RANGE = (31, 38)
 
 
+def collect_month_columns(worksheet: Worksheet, header_row: int, pattern: str) -> dict[int, list[int]]:
+    """按 header_row 行的列标题收集 {月份: [列号...]}，保持列出现顺序。
+
+    同一月份可能出现两次（如"1月计划"既有历史区1月也有预测区次年1月），
+    滚动填充时按出现顺序一一配对：历史区配历史区，预测区配预测区。
+    """
+    columns: dict[int, list[int]] = {}
+    for column in range(1, worksheet.max_column + 1):
+        header = str(worksheet.cell(header_row, column).value or "").strip()
+        match = re.search(pattern, header)
+        if match:
+            columns.setdefault(int(match.group(1)), []).append(column)
+    return columns
+
+
+def _copy_paired_columns(
+    prev_ws: Worksheet,
+    curr_ws: Worksheet,
+    prev_columns: dict[int, list[int]],
+    curr_columns: dict[int, list[int]],
+    row_range: tuple[int, int],
+    records: list[dict],
+    kind_label: str,
+) -> None:
+    """同月配对复制列数据：prev 第 i 次出现的 N 月列 -> curr 第 i 次出现的 N 月列。"""
+    for month in sorted(prev_columns):
+        if month not in curr_columns:
+            continue
+        for prev_col, curr_col in zip(prev_columns[month], curr_columns[month]):
+            for row in range(row_range[0], row_range[1] + 1):
+                prev_val = prev_ws.cell(row, prev_col).value
+                if prev_val is None or prev_val == "":
+                    continue
+
+                curr_existing = curr_ws.cell(row, curr_col).value
+                if curr_existing is not None and curr_existing != "":
+                    continue
+
+                numeric_val = normalize_numeric_value(prev_val)
+                write_val = numeric_val if numeric_val != 0 else prev_val
+                curr_ws.cell(row, curr_col).value = write_val
+
+                row_label_a = str(curr_ws.cell(row, 1).value or "").strip()
+                row_label_b = str(curr_ws.cell(row, 2).value or "").strip()
+                records.append(
+                    {
+                        "行": row,
+                        "项目": f"{row_label_a}|{row_label_b}",
+                        "类型": kind_label,
+                        "源列": f"{get_column_letter(prev_col)}({month}月{kind_label})",
+                        "目标列": f"{get_column_letter(curr_col)}({month}月{kind_label})",
+                        "源值": str(prev_val),
+                        "写入值": str(write_val),
+                    }
+                )
+
+
 def roll_forward_plan_data(
     current_workbook_path: Path,
     prev_template_path: Path | None,
-    actual_month: int,
+    actual_month: int = 0,
 ) -> dict[str, list[dict]]:
+    """从上月模板按"同月映射"滚动填充当前模板。
+
+    规则（经 26.7.3上报版 -> 26.7.27上报版 逐列比对验证）：
+    - 历史"N月计划/N月实际"列 = 上月模板同月同位置列，同月复制；
+    - 预测区"N月计划"列 = 上月模板预测区同月列（如上月表的9月计划 -> 本月表9月计划）；
+    - 上月预测区最后一个月之后的"新月份"（如本月表新增的2月计划）无来源，留空人工填写；
+    - 已有值的单元格（含公式行）一律不覆盖。
+    """
     if prev_template_path is None or not prev_template_path.exists():
         return {"主表": [], "副表": [], "期末应收": []}
 
     prev_wb_data = load_workbook(prev_template_path, data_only=True)
     prev_ws_data = select_prediction_sheet(prev_wb_data)
-    prev_layout = detect_template_column_layout(prev_ws_data, actual_month - 1)
-
     curr_wb = load_workbook(current_workbook_path)
     curr_ws = select_prediction_sheet(curr_wb)
-    curr_layout = detect_template_column_layout(curr_ws, actual_month)
 
     main_records: list[dict] = []
     sub_records: list[dict] = []
     end_records: list[dict] = []
 
-    for prev_month in sorted(prev_layout.plan_columns.keys()):
-        curr_month = prev_month + 1
-        prev_col = prev_layout.plan_columns[prev_month]
-        if curr_month not in curr_layout.plan_columns:
-            continue
-        curr_col = curr_layout.plan_columns[curr_month]
+    # 主表：计划列 + 实际列（第4行标题），同月按出现顺序配对
+    for pattern, kind_label in ((r"(\d+)月计划$", "计划"), (r"(\d+)月实际$", "实际")):
+        prev_cols = collect_month_columns(prev_ws_data, 4, pattern)
+        curr_cols = collect_month_columns(curr_ws, 4, pattern)
+        _copy_paired_columns(prev_ws_data, curr_ws, prev_cols, curr_cols, PLAN_ROW_RANGE, main_records, kind_label)
 
-        for row in range(PLAN_ROW_RANGE[0], PLAN_ROW_RANGE[1] + 1):
-            prev_val = prev_ws_data.cell(row, prev_col).value
-            if prev_val is None:
-                continue
+    # 月末应收未收/应付未付列（第3行标题，如"8月末应收未收/应付未付"），同月配对
+    prev_end_cols = collect_month_columns(prev_ws_data, 3, r"(\d+)月末应收")
+    curr_end_cols = collect_month_columns(curr_ws, 3, r"(\d+)月末应收")
+    _copy_paired_columns(prev_ws_data, curr_ws, prev_end_cols, curr_end_cols, PLAN_ROW_RANGE, end_records, "月末应收")
 
-            curr_existing = curr_ws.cell(row, curr_col).value
-            if curr_existing is not None and curr_existing != "":
-                continue
-
-            numeric_val = normalize_numeric_value(prev_val)
-            row_label_a = str(curr_ws.cell(row, 1).value or "").strip()
-            row_label_b = str(curr_ws.cell(row, 2).value or "").strip()
-            col_letter_curr = get_column_letter(curr_col)
-
-            write_val = numeric_val if numeric_val != 0 else prev_val
-            curr_ws.cell(row, curr_col).value = write_val
-            main_records.append({
-                "行": row,
-                "项目": f"{row_label_a}|{row_label_b}",
-                f"源({prev_month}月计划)": str(prev_val),
-                f"目标({curr_month}月计划)": str(write_val),
-                "目标列": col_letter_curr,
-            })
-
-    for prev_month in sorted(prev_layout.subtable_plan_columns.keys()):
-        curr_month = prev_month + 1
-        prev_col = prev_layout.subtable_plan_columns[prev_month]
-        if curr_month not in curr_layout.subtable_plan_columns:
-            continue
-        curr_col = curr_layout.subtable_plan_columns[curr_month]
-
-        for row in range(SUBTABLE_ROW_RANGE[0], SUBTABLE_ROW_RANGE[1] + 1):
-            prev_val = prev_ws_data.cell(row, prev_col).value
-            if prev_val is None:
-                continue
-
-            curr_existing = curr_ws.cell(row, curr_col).value
-            if curr_existing is not None and curr_existing != "":
-                continue
-
-            numeric_val = normalize_numeric_value(prev_val)
-            item_name = str(curr_ws.cell(row, curr_layout.subtable_item_column).value or "").strip()
-
-            write_val = numeric_val if numeric_val != 0 else prev_val
-            curr_ws.cell(row, curr_col).value = write_val
-            sub_records.append({
-                "行": row,
-                "项目": f"副表|{item_name}",
-                f"源({prev_month}月计划)": str(prev_val),
-                f"目标({curr_month}月计划)": str(write_val),
-                "目标列": get_column_letter(curr_col),
-            })
-
-    if prev_layout.receivable_end_column and curr_layout.receivable_end_column:
-        prev_end_col = prev_layout.receivable_end_column
-        curr_end_col = curr_layout.receivable_end_column
-
-        for row in [7, 13, 24, 27, 28]:
-            prev_val = prev_ws_data.cell(row, prev_end_col).value
-            if prev_val is None:
-                continue
-            curr_existing = curr_ws.cell(row, curr_end_col).value
-            if curr_existing is not None and curr_existing != "":
-                continue
-            numeric_val = normalize_numeric_value(prev_val)
-            row_label_b = str(curr_ws.cell(row, 2).value or "").strip()
-            write_val = numeric_val if numeric_val != 0 else prev_val
-            curr_ws.cell(row, curr_end_col).value = write_val
-            end_records.append({
-                "行": row,
-                "项目": row_label_b,
-                "源值": str(prev_val),
-                "目标值": str(write_val),
-            })
+    # 副表（当月必须支付明细，位于主表下方；行结构各月可能不同，必须按"项目"名称匹配行）
+    prev_item_col = _find_subtable_item_column(prev_ws_data)
+    curr_item_col = _find_subtable_item_column(curr_ws)
+    if prev_item_col is not None and curr_item_col is not None:
+        prev_sub_cols = collect_month_columns(prev_ws_data, 31, r"(\d+)月计划$")
+        curr_sub_cols = collect_month_columns(curr_ws, 31, r"(\d+)月计划$")
+        _copy_subtable_by_item(
+            prev_ws_data,
+            curr_ws,
+            prev_item_col,
+            curr_item_col,
+            prev_sub_cols,
+            curr_sub_cols,
+            sub_records,
+        )
 
     curr_wb.save(current_workbook_path)
     curr_wb.close()
     prev_wb_data.close()
 
     return {"主表": main_records, "副表": sub_records, "期末应收": end_records}
+
+
+def _find_subtable_item_column(worksheet: Worksheet) -> int | None:
+    """在第31行查找副表"项目"列（副表标题行）。"""
+    for column in range(1, worksheet.max_column + 1):
+        if str(worksheet.cell(31, column).value or "").strip() == "项目":
+            return column
+    return None
+
+
+def _copy_subtable_by_item(
+    prev_ws: Worksheet,
+    curr_ws: Worksheet,
+    prev_item_col: int,
+    curr_item_col: int,
+    prev_sub_cols: dict[int, list[int]],
+    curr_sub_cols: dict[int, list[int]],
+    records: list[dict],
+) -> None:
+    """副表按"项目"名称匹配行、按同月配对列复制（新旧模板副表行数/顺序可能不同）。"""
+    prev_item_rows: dict[str, int] = {}
+    for row in range(31, 41):
+        name = str(prev_ws.cell(row, prev_item_col).value or "").strip()
+        if name and name not in ("项目", "合计"):
+            prev_item_rows[name] = row
+
+    for row in range(31, 41):
+        item = str(curr_ws.cell(row, curr_item_col).value or "").strip()
+        if not item or item in ("项目", "合计") or item not in prev_item_rows:
+            continue
+        prev_row = prev_item_rows[item]
+
+        for month in sorted(prev_sub_cols):
+            if month not in curr_sub_cols:
+                continue
+            for prev_col, curr_col in zip(prev_sub_cols[month], curr_sub_cols[month]):
+                prev_val = prev_ws.cell(prev_row, prev_col).value
+                if prev_val is None or prev_val == "":
+                    continue
+
+                curr_existing = curr_ws.cell(row, curr_col).value
+                if curr_existing is not None and curr_existing != "":
+                    continue
+
+                numeric_val = normalize_numeric_value(prev_val)
+                write_val = numeric_val if numeric_val != 0 else prev_val
+                curr_ws.cell(row, curr_col).value = write_val
+                records.append(
+                    {
+                        "行": row,
+                        "项目": f"副表|{item}",
+                        "类型": "计划",
+                        "源列": f"{get_column_letter(prev_col)}({month}月计划)",
+                        "目标列": f"{get_column_letter(curr_col)}({month}月计划)",
+                        "源值": str(prev_val),
+                        "写入值": str(write_val),
+                    }
+                )
 
 
 def build_template_row_index(worksheet: Worksheet) -> dict[str, int]:
@@ -1939,6 +2344,7 @@ def write_markdown_report(
     income_policy: str,
     owner_ledger_keywords: list[str],
     operator_ledger_keywords: list[str],
+    roll_forward_summary: dict | None = None,
 ) -> None:
     classified_count = int(
         (
@@ -1956,6 +2362,9 @@ def write_markdown_report(
     lines.append("")
     lines.append(f"**生成时间:** {now_text}")
     lines.append("")
+    if roll_forward_summary and roll_forward_summary.get("warning"):
+        lines.append(f"> {roll_forward_summary['warning']}")
+        lines.append("")
     lines.append("## 一、数据来源")
     lines.append("")
     lines.append(f"- 银行存款辅助明细账：`{source_files.bank_file}`")
@@ -1969,6 +2378,10 @@ def write_markdown_report(
         lines.append(f"- FSSC 文件（辅助核验，不影响回填）：`{source_files.fssc_file}`")
     else:
         lines.append("- FSSC 文件（辅助核验，不影响回填）：`未提供`")
+    if source_files.prev_template_file:
+        lines.append(f"- 上月模板（滚动填充来源）：`{source_files.prev_template_file}`")
+    else:
+        lines.append("- 上月模板（滚动填充来源）：`未识别 ⚠ 历史计划/实际列与预测计划列未滚动填充`")
     lines.append(f"- 甲方账簿关键字：`{', '.join(owner_ledger_keywords) if owner_ledger_keywords else '未设置'}`")
     lines.append(f"- 乙方账簿关键字：`{', '.join(operator_ledger_keywords) if operator_ledger_keywords else '未设置'}`")
     lines.append(f"- 收入口径：`{INCOME_POLICY_LABELS.get(income_policy, income_policy)}`")
@@ -1977,6 +2390,53 @@ def write_markdown_report(
     if ledger_excludes:
         lines.append(f"- 核算账簿过滤（排除）：`{', '.join(ledger_excludes)}`")
     lines.append("")
+    if roll_forward_summary is not None:
+        lines.append("## 计划列滚动填充（同月映射：上月模板N月列 -> 本月模板N月列）")
+        lines.append("")
+        if roll_forward_summary.get("warning"):
+            lines.append(f"**{roll_forward_summary['warning']}**")
+        else:
+            lines.append(
+                f"- 主表计划/实际列：**{roll_forward_summary.get('cells_main', 0)}** 格，"
+                f"月末应收列：**{roll_forward_summary.get('cells_receivable_end', 0)}** 格，"
+                f"副表：**{roll_forward_summary.get('cells_subtable', 0)}** 格"
+            )
+            lines.append("- 上月预测区末月之后的新增月份计划列（如本次模板新出现的月份）无来源，留空待人工按资金计划填写")
+        lines.append("")
+
+    m03_reconcile = (roll_forward_summary or {}).get("m03_reconcile") or {}
+    if m03_reconcile:
+        lines.append("## M03 现金流量表对账")
+        lines.append("")
+        lines.append(f"- M03 文件：`{m03_reconcile.get('m03_file', '')}`")
+        lines.append("")
+        lines.append("| 对账项 | 模板/工具 | M03 | 差异 |")
+        lines.append("|---|---:|---:|---:|")
+        template_rev = m03_reconcile.get("template_revenue")
+        m03_op_inflow = m03_reconcile.get("m03_operating_inflow")
+        if template_rev is not None and m03_op_inflow is not None:
+            diff = m03_reconcile.get("sales_diff")
+            diff_txt = f"{diff:,.0f}" if diff is not None else "-"
+            flag = " ⚠>2万" if diff is not None and abs(diff) > 20000 else ""
+            lines.append(
+                f"| 经营收入（元） | {template_rev:,.0f} | {m03_op_inflow:,.0f} | {diff_txt}{flag} |"
+            )
+        template_net = m03_reconcile.get("template_net")
+        m03_net = m03_reconcile.get("m03_net_increase")
+        if template_net is not None and m03_net is not None:
+            diff = m03_reconcile.get("net_diff")
+            diff_txt = f"{diff:,.0f}" if diff is not None else "-"
+            flag = " ⚠>2万" if diff is not None and abs(diff) > 20000 else ""
+            lines.append(
+                f"| 净现金流（元） | {template_net:,.0f} | {m03_net:,.0f} | {diff_txt}{flag} |"
+            )
+        m03_op_net = m03_reconcile.get("m03_operating_net")
+        if m03_op_net is not None:
+            lines.append(f"| M03 经营净额（元，参考） | - | {m03_op_net:,.0f} | - |")
+        if m03_reconcile.get("sales_diff") is not None and abs(m03_reconcile["sales_diff"]) > 20000:
+            lines.append("")
+            lines.append("> ⚠ 经营收入与 M03 差异超过 2 万，请核对分类/取数口径。")
+        lines.append("")
     lines.append("## 二、分类结果")
     lines.append("")
     lines.append(f"- 识别到有效流水：**{len(classified_df)}** 条")

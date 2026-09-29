@@ -7,3 +7,13 @@ dist/
 output/
 *.exe
 .codeartsdoer/
+
+# 真实业务数据与运行时（2026-09-30 整理补充）
+2026.4.28/
+2026.05.28/
+数据源/
+手工填报/
+.claude/
+.mimosa/
+cashflow_cache.db
+*.db
