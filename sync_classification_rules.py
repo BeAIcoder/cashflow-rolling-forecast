@@ -13,8 +13,9 @@
 治理约定（详见 rules_shared/README.md）：
 - 共享分类规则只允许改权威源，改完跑本脚本同步；
 - V1 项目私有规则（乙方/甲方行键、工会划拨、待确认款项等）不进共享文件；
-- 引擎接线（cashflow_autofill.py 的 load_rule_table 改消费共享 json）为
-  后续独立的 A/B 验证任务，未完成前本脚本仅保证副本不漂移。
+- 引擎接线（R-5，2026-10-01 已完成，默认关）：cashflow_autofill.py 经
+  --shared-rules 开关在一级规则与 CSV 规则之间插入共享规则 tier，
+  详见 rules_shared/README.md；本脚本职责不变，仅保证副本不漂移。
 """
 
 import hashlib
