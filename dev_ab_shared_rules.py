@@ -45,24 +45,26 @@ BASELINE_PATH = BASE_DIR / "output" / "_ab_baseline_shared_rules.json"
 KEY_COLUMNS = ["日期", "核算账簿", "凭证号", "摘要", "amount_yuan"]
 
 
-def load_real_transactions() -> pd.DataFrame:
-    """读取 数据源/ 与 2026.05.28/ 下的真实流水（只读），口径对齐 run_autofill。"""
+def load_real_transactions(folders: list[Path] | None = None) -> pd.DataFrame:
+    """读取指定目录下的真实流水（只读），口径对齐 run_autofill。默认 数据源/ 与 2026.05.28/。"""
+    if folders is None:
+        folders = [BASE_DIR / "数据源", BASE_DIR / "2026.05.28"]
     frames: list[pd.DataFrame] = []
-    for folder in [BASE_DIR / "数据源", BASE_DIR / "2026.05.28"]:
+    for folder in folders:
         for path in sorted(folder.glob("*银行存款辅助明细账*.xlsx")):
             print(f"读取银行流水: {path.parent.name}/{path.name}")
             frames.append(read_bank_ledger(path, remove_pos_transfer=False))
-    for path in sorted((BASE_DIR / "2026.05.28").glob("*其他货币资金辅助明细账*.xlsx")):
-        print(f"读取其他货币资金账: {path.parent.name}/{path.name}")
-        frames.append(read_other_funds_ledger(path))
+        for path in sorted(folder.glob("*其他货币资金辅助明细账*.xlsx")):
+            print(f"读取其他货币资金账: {path.parent.name}/{path.name}")
+            frames.append(read_other_funds_ledger(path))
     if not frames:
-        raise FileNotFoundError("未找到真实流水文件（数据源/ 或 2026.05.28/ 下无银行存款辅助明细账）")
+        raise FileNotFoundError("未找到真实流水文件（指定目录下无银行存款辅助明细账）")
 
     df = pd.concat(frames, ignore_index=True)
     df = df.drop_duplicates(subset=KEY_COLUMNS, keep="first").reset_index(drop=True)
 
     voucher_frames: list[pd.DataFrame] = []
-    for folder in [BASE_DIR / "数据源", BASE_DIR / "2026.05.28"]:
+    for folder in folders:
         for path in sorted(folder.glob("*凭证列表*.xlsx")):
             print(f"读取凭证列表: {path.parent.name}/{path.name}")
             voucher_frames.append(read_voucher_list(path))
@@ -130,6 +132,7 @@ def write_report(
     same: int,
     diffs: list[dict],
     source_changes: list[dict],
+    sample_desc: str = "数据源/ 与 2026.05.28/ 真实流水（只读）",
 ) -> None:
     lines: list[str] = []
     lines.append("# 共享规则库接线 A/B 对拍报告（R-5）")
@@ -138,7 +141,7 @@ def write_report(
     lines.append("")
     lines.append("- A 组（开关关，现状）：一级规则 → CSV 规则")
     lines.append("- B 组（开关开）：一级规则 → 共享规则 json → CSV 规则")
-    lines.append(f"- 收入口径：`{DEFAULT_INCOME_POLICY}`；样本：数据源/ 与 2026.05.28/ 真实流水（只读）")
+    lines.append(f"- 收入口径：`{DEFAULT_INCOME_POLICY}`；样本：{sample_desc}")
     lines.append("")
     lines.append("## 差异统计")
     lines.append("")
@@ -198,9 +201,22 @@ def write_report(
 def main() -> int:
     parser = argparse.ArgumentParser(description="共享规则库接线 A/B 对拍（R-5）")
     parser.add_argument("--dump-baseline", action="store_true", help="仅转储现状分类基线（引擎改动前运行）")
+    parser.add_argument(
+        "--include-dir",
+        action="append",
+        default=[],
+        help="额外纳入的新月份数据目录（可重复，如 数据源/26.09）；基线回归仍只在默认样本集上做",
+    )
     args = parser.parse_args()
 
     BASELINE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    base_folders = [BASE_DIR / "数据源", BASE_DIR / "2026.05.28"]
+    extra_folders = [BASE_DIR / d for d in args.include_dir]
+    for folder in extra_folders:
+        if not folder.is_dir():
+            print(f"额外数据目录不存在: {folder}", file=sys.stderr)
+            return 2
+
     transactions = load_real_transactions()
     print(f"样本流水: {len(transactions)} 笔")
     rules = load_rule_table(BASE_DIR / "分类规则列表.csv")
@@ -225,7 +241,12 @@ def main() -> int:
         return 1
     print(f"回归通过：开关关闭路径与基线逐行一致（{len(off_records)} 行零差异）")
 
-    # 2) A/B：开关开（接入共享规则 tier）vs 关
+    # 2) A/B：开关开（接入共享规则 tier）vs 关；有新月份目录时在合并样本上重算 off
+    if extra_folders:
+        transactions = load_real_transactions(base_folders + extra_folders)
+        print(f"合并样本流水（含新月份 {[str(f.relative_to(BASE_DIR)) for f in extra_folders]}）: {len(transactions)} 笔")
+        off_records = classify_all(transactions, rules, shared_rules=None)
+
     from cashflow_autofill import load_shared_rules
 
     shared_rules = load_shared_rules(BASE_DIR / "rules_shared" / "classification_rules.json")
@@ -269,7 +290,10 @@ def main() -> int:
     report_path = (
         BASE_DIR / "output" / f"AB对拍_共享规则接线_{datetime.now().strftime('%Y%m%d_%H%M%S')}.md"
     )
-    write_report(report_path, len(off_records), same, diffs, source_changes)
+    sample_desc = "数据源/ 与 2026.05.28/ 真实流水（只读）"
+    if extra_folders:
+        sample_desc += " + 新月份 " + "、".join(str(f.relative_to(BASE_DIR)) for f in extra_folders)
+    write_report(report_path, len(off_records), same, diffs, source_changes, sample_desc)
     print(f"A/B 对拍: 总{len(off_records)} 笔, 一致{same}, 差异{len(diffs)}, 来源变化{len(source_changes)}")
     print(f"差异报告: {report_path}")
     return 0
