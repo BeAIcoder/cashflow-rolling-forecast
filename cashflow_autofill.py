@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import re
 import shutil
@@ -428,6 +429,81 @@ OWNER_RENT_LIKE_CATEGORIES = {
 }
 
 
+# ======================================================================
+# 共享规则库接线（R-5，2026-10-01）
+# ----------------------------------------------------------------------
+# 【草案，A/B 差异点需用户签字后才可默认开启】
+# 本映射表把 rules_shared/classification_rules.json 的 28 个共享类别逐一
+# 裁决为 V1 的 (kind, category_name[, row_key])：
+# - category_name 优先复用 V1 既有口径名，保证 resolve_row_key 经
+#   EXPENSE_CSV_ROW_MAP / WHOLE_LEASE_INCOME_ROW_MAP / OPERATOR_INCOME_ROW_MAP
+#   解析且汇总标签与既有产出一致；无对应口径名的用显式 row_key 锁定模板行。
+# - 裁决"不接线"的类别不生成规则（不进本表），理由见表尾清单。
+# - 共享 json 文档顺序即优先级（首中优先），load_shared_rules 保持该顺序。
+# - 已知差异风险（对拍重点复核）：共享「租金支出」关键词含裸"租金"，
+#   "宿舍租金"类摘要会命中（V1 口径应归人工成本）；共享「保证金退回」关键词
+#   含裸"退回/退还"，非保证金类退款也会命中。均为共享 json 自身口径，
+#   此处忠实转译，取舍交 A/B 对拍与用户裁决。
+# ======================================================================
+SHARED_RULES_REL_PATH = Path("rules_shared") / "classification_rules.json"
+
+SHARED_TO_V1_CATEGORY_MAP: dict[str, dict[str, str]] = {
+    # ---- 费用侧：与 V1 口径一一对应的 ----
+    "人工成本": {"kind": "expense", "category_name": "人工成本"},
+    # V1 无独立外包行，与 PRIMARY「外委/外包→人工成本」一致
+    "外包人工": {"kind": "expense", "category_name": "人工成本"},
+    "物业成本": {"kind": "expense", "category_name": "物业成本"},
+    "工程成本": {"kind": "expense", "category_name": "工程成本"},
+    "公共事业费": {"kind": "expense", "category_name": "公共事业费"},
+    # V1 无信息系统行，与 PRIMARY「信息系统/软件服务→其他业务支出」一致
+    "信息系统成本": {"kind": "expense", "category_name": "其他业务支出"},
+    # 待用户裁决：V1 无招商行，草案归行政费用（备选：企划费用）
+    "招商费用": {"kind": "expense", "category_name": "行政费用"},
+    "行政费用": {"kind": "expense", "category_name": "行政费用"},
+    # V1 口径名为"运营企划费用"，解析到"企划费用"行
+    "企划类费用": {"kind": "expense", "category_name": "运营企划费用"},
+    # 与 PRIMARY「刷卡/POS手续费→其他业务支出」一致
+    "POS刷卡手续费": {"kind": "expense", "category_name": "其他业务支出"},
+    # V1 无财务费用行，与 PRIMARY「手续费→其他业务支出」一致
+    "财务费用": {"kind": "expense", "category_name": "其他业务支出"},
+    "税金支出": {"kind": "expense", "category_name": "税金支出"},
+    # 与 PRIMARY「工程改造/装修→工程改造支出」一致
+    "资本性支出": {"kind": "expense", "category_name": "工程改造支出"},
+    # V1 口径名为"业主租金支出"，解析到"租金支出"行
+    "租金支出": {"kind": "expense", "category_name": "业主租金支出"},
+    # 退保证金/押金是现金流出，归保证金支出行
+    "保证金退回": {"kind": "expense", "category_name": "保证金支出"},
+    # 待用户裁决：V1 无销售费用行，草案归行政费用（备选：企划费用）
+    "销售费用": {"kind": "expense", "category_name": "行政费用"},
+    # 待用户裁决：V1 无营业外行，草案归兜底的其他业务支出
+    "营业外支出": {"kind": "expense", "category_name": "其他业务支出"},
+    # 与 PRIMARY/CSV「工会经费→人工成本」一致
+    "工会经费": {"kind": "expense", "category_name": "人工成本"},
+    "在职人工成本": {"kind": "expense", "category_name": "人工成本"},
+    # 茶马改造基金等专项，与 PRIMARY 茶马规则同归工程改造支出
+    "工程改造基金": {"kind": "expense", "category_name": "工程改造支出"},
+    # ---- 收入侧 ----
+    # 显式 row_key 锁定乙方其他业务收入，避免整租口径下被
+    # WHOLE_LEASE_INCOME_ROW_MAP 并入"乙方（云泰方）|租金/物业"
+    "未知款项退回": {
+        "kind": "income",
+        "category_name": "其他业务收入",
+        "row_key": "乙方（云泰方）|其他业务收入",
+    },
+}
+
+# 裁决"不接线"的 7 类及理由：
+# - 经营收入：泛 catch-all（收到/收入/退还），V1 收入侧分 9 类由 PRIMARY
+#   精确覆盖，接入会吞掉本应落入人工复核的收入，口径风险大；
+# - 资金划拨：V1 排除层（EXCLUSION_KEYWORDS）已排除内部划拨，且"转账"
+#   关键词过宽（对外转账是真实收支），V1 模板亦无划拨行；
+# - 税金划拨 / 税金调整（非费用）：非缴纳性质的税费调拨/调整，V1 模板无对应行；
+# - 押金类（非费用）：PRIMARY 已覆盖（押金→保证金支出、诚意金/意向金→
+#   其他业务支出），共享语义为资产类，V1 无对应行，接入无增量；
+# - 计提确认类 / 折旧费用：非现金项目，出现在银行流水属异常，
+#   应留未分类交人工复核。
+
+
 @dataclass
 class SourceFiles:
     bank_file: Path
@@ -456,6 +532,9 @@ class RunConfig:
     operator_ledger_keywords: list[str] = field(default_factory=lambda: DEFAULT_OPERATOR_LEDGER_KEYWORDS.copy())
     prev_template_file: Path | None = None
     other_funds_file: Path | None = None
+    # R-5：接入共享规则库（rules_shared/classification_rules.json）的实验开关，
+    # 默认关；开启后在一级规则之后、CSV 规则之前插入共享规则 tier
+    use_shared_rules: bool = False
 
 
 @dataclass
@@ -534,6 +613,12 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help="上月现金流量滚动预测模板文件，用于滚动填充计划列数据。",
     )
+    parser.add_argument(
+        "--shared-rules",
+        action="store_true",
+        help="接入共享规则库 rules_shared/classification_rules.json（R-5 实验开关，默认关；"
+        "开启后在一级规则与CSV规则之间插入共享规则 tier，大小写不敏感匹配）。",
+    )
     return parser.parse_args()
 
 
@@ -553,6 +638,7 @@ def main() -> int:
         owner_ledger_keywords=[item for item in args.owner_ledger_keywords if item],
         operator_ledger_keywords=[item for item in args.operator_ledger_keywords if item],
         prev_template_file=args.prev_template.resolve() if args.prev_template else None,
+        use_shared_rules=args.shared_rules,
     )
     result = run_autofill(config)
     print("自动填报完成")
@@ -708,6 +794,7 @@ def run_autofill(config: RunConfig) -> RunResult:
         owner_ledger_keywords=config.owner_ledger_keywords,
         operator_ledger_keywords=config.operator_ledger_keywords,
         roll_forward_summary=roll_forward_summary,
+        shared_rules_enabled=config.use_shared_rules,
     )
     write_audit_workbook(
         output_path=audit_output,
@@ -721,6 +808,7 @@ def run_autofill(config: RunConfig) -> RunResult:
         voucher_df=voucher_df,
         fssc_df=fssc_df,
         income_policy=config.income_policy,
+        shared_rules_enabled=config.use_shared_rules,
     )
 
     return RunResult(
@@ -1182,6 +1270,45 @@ def load_rule_table(path: Path) -> pd.DataFrame:
     return rules
 
 
+def load_shared_rules(json_path: Path) -> list[dict]:
+    """读取共享分类规则 json，转译为与 PRIMARY_RULES 同构的 V1 规则列表。
+
+    只转译 SHARED_TO_V1_CATEGORY_MAP 中裁决"接线"的类别（未映射类别跳过，
+    理由见映射表尾注释）；json 文档顺序即匹配优先级（首中优先），转译后
+    保持该顺序。json 含 pos/IT/ipv6 等小写关键词，本 tier 的规则由
+    classify_single_row 以大小写不敏感方式调用 match_rule。
+    """
+    path = Path(json_path)
+    if not path.exists():
+        raise FileNotFoundError(f"共享规则库文件不存在: {path}")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    categories = data.get("categories")
+    if not isinstance(categories, dict):
+        raise ValueError(f"共享规则库格式异常（缺少 categories 字段）: {path}")
+
+    rules: list[dict] = []
+    for shared_name, spec in categories.items():
+        mapping = SHARED_TO_V1_CATEGORY_MAP.get(shared_name)
+        if mapping is None:
+            continue
+        keywords = [str(kw) for kw in spec.get("keywords", []) if str(kw).strip()]
+        if not keywords:
+            continue
+        rule: dict = {
+            "kind": mapping["kind"],
+            "category_name": mapping["category_name"],
+            "include_any": keywords,
+            "shared_category": shared_name,
+        }
+        exclude_keywords = [str(kw) for kw in spec.get("exclude_keywords", []) if str(kw).strip()]
+        if exclude_keywords:
+            rule["exclude_any"] = exclude_keywords
+        if mapping.get("row_key"):
+            rule["row_key"] = mapping["row_key"]
+        rules.append(rule)
+    return rules
+
+
 def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConfig) -> pd.DataFrame:
     classified = df.copy()
     classified["ledger_side"] = classified["核算账簿"].apply(
@@ -1191,11 +1318,19 @@ def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConf
             operator_keywords=config.operator_ledger_keywords,
         )
     )
+    # R-5：共享规则 tier 默认关；开启时从 <base_dir>/rules_shared 加载，
+    # 开关关闭则 shared_rules 为空列表，分类路径与接入前逐字节等价
+    shared_rules: list[dict] = []
+    if config.use_shared_rules:
+        shared_path = config.base_dir / SHARED_RULES_REL_PATH
+        shared_rules = load_shared_rules(shared_path)
+        print(f"共享规则库已接入: {shared_path}（{len(shared_rules)} 条，位于一级规则与CSV规则之间）")
     outputs = classified.apply(
         lambda row: classify_single_row(
             row,
             rules,
             income_policy=config.income_policy,
+            shared_rules=shared_rules,
         ),
         axis=1,
         result_type="expand",
@@ -1372,6 +1507,7 @@ def classify_single_row(
     row: pd.Series,
     rules: pd.DataFrame,
     income_policy: str,
+    shared_rules: list[dict] | None = None,
 ) -> tuple[str | None, str | None, str | None, bool]:
     text = build_match_text(row)
     kind = str(row["kind"])
@@ -1393,6 +1529,23 @@ def classify_single_row(
             )
             if row_key:
                 return row_key, rule["category_name"], f"一级规则: {','.join(rule['include_any'])}", False
+
+    # R-5 共享规则 tier（默认关）：位于一级规则之后、CSV 规则之前。
+    # 开关关闭时 shared_rules 为空，本循环不执行，分类路径与接入前一致。
+    # 共享 json 含 pos/IT/ipv6 等小写关键词，本 tier 使用大小写不敏感匹配。
+    for rule in shared_rules or []:
+        if rule["kind"] != kind:
+            continue
+        if match_rule(text, rule, case_sensitive=False):
+            row_key = resolve_row_key(
+                kind=kind,
+                category_name=rule["category_name"],
+                ledger_side=ledger_side,
+                income_policy=income_policy,
+                explicit_row_key=rule.get("row_key"),
+            )
+            if row_key:
+                return row_key, rule["category_name"], f"共享规则: {rule['shared_category']}", False
 
     subset = rules[rules["category_type"] == kind]
     for _, rule in subset.iterrows():
@@ -1505,10 +1658,21 @@ def build_match_text(row: pd.Series) -> str:
     return " | ".join(str(part) for part in parts if pd.notna(part))
 
 
-def match_rule(text: str, rule: dict) -> bool:
+def match_rule(text: str, rule: dict, case_sensitive: bool = True) -> bool:
+    """子串匹配规则。默认大小写敏感（现状）；共享规则 tier 传入 False。
+
+    注意大小写不敏感模式仅用于共享 json 规则（含 pos/IT/ipv6 等小写关键词），
+    一级规则保持敏感的现状行为不变。
+    """
     include_any = rule.get("include_any", [])
     include_all = rule.get("include_all", [])
     exclude_any = rule.get("exclude_any", [])
+
+    if not case_sensitive:
+        text = text.lower()
+        include_any = [keyword.lower() for keyword in include_any]
+        include_all = [keyword.lower() for keyword in include_all]
+        exclude_any = [keyword.lower() for keyword in exclude_any]
 
     if include_any and not any(keyword in text for keyword in include_any):
         return False
@@ -2105,18 +2269,22 @@ def write_audit_workbook(
     voucher_df: pd.DataFrame,
     fssc_df: pd.DataFrame,
     income_policy: str,
+    shared_rules_enabled: bool = False,
 ) -> None:
-    source_df = pd.DataFrame(
-        [
-            {"项目": "主取数来源", "说明": "现金流明细账"},
-            {"项目": "凭证辅助核验", "说明": str(source_files.voucher_file) if source_files.voucher_file else "未提供，不阻塞回填"},
-            {"项目": "FSSC辅助核验", "说明": str(source_files.fssc_file) if source_files.fssc_file else "未提供，不阻塞回填"},
-            {"项目": "正式回填底稿", "说明": str(source_files.template_file)},
-            {"项目": "分类规则", "说明": str(source_files.rules_file)},
-            {"项目": "回填列", "说明": actual_column_name},
-            {"项目": "收入口径", "说明": INCOME_POLICY_LABELS.get(income_policy, income_policy)},
-        ]
-    )
+    source_rows = [
+        {"项目": "主取数来源", "说明": "现金流明细账"},
+        {"项目": "凭证辅助核验", "说明": str(source_files.voucher_file) if source_files.voucher_file else "未提供，不阻塞回填"},
+        {"项目": "FSSC辅助核验", "说明": str(source_files.fssc_file) if source_files.fssc_file else "未提供，不阻塞回填"},
+        {"项目": "正式回填底稿", "说明": str(source_files.template_file)},
+        {"项目": "分类规则", "说明": str(source_files.rules_file)},
+        {"项目": "回填列", "说明": actual_column_name},
+        {"项目": "收入口径", "说明": INCOME_POLICY_LABELS.get(income_policy, income_policy)},
+    ]
+    if shared_rules_enabled:
+        source_rows.append(
+            {"项目": "共享规则库", "说明": "rules_shared/classification_rules.json（已接入，位于一级规则与CSV规则之间）"}
+        )
+    source_df = pd.DataFrame(source_rows)
 
     calc_trace_columns = [
         "日期",
@@ -2204,6 +2372,7 @@ def write_markdown_report(
     owner_ledger_keywords: list[str],
     operator_ledger_keywords: list[str],
     roll_forward_summary: dict | None = None,
+    shared_rules_enabled: bool = False,
 ) -> None:
     classified_count = int(
         (
@@ -2229,6 +2398,8 @@ def write_markdown_report(
     lines.append(f"- 银行存款辅助明细账：`{source_files.bank_file}`")
     lines.append(f"- 现金流模板：`{source_files.template_file}`")
     lines.append(f"- 分类规则：`{source_files.rules_file}`")
+    if shared_rules_enabled:
+        lines.append("- 共享规则库：`rules_shared/classification_rules.json（已接入，位于一级规则与CSV规则之间）`")
     if source_files.voucher_file:
         lines.append(f"- 凭证文件（辅助核验）：`{source_files.voucher_file}`")
     else:

@@ -71,6 +71,7 @@ class CashflowAutofillGUI(tk.Tk):
         self.operator_var = tk.StringVar(value=",".join(DEFAULT_OPERATOR_LEDGER_KEYWORDS))
         self.status_var = tk.StringVar(value="就绪")
         self.scan_result_var = tk.StringVar(value="")
+        self.shared_rules_var = tk.BooleanVar(value=False)
 
     def _build_ui(self) -> None:
         root = ttk.Frame(self, padding=12)
@@ -132,6 +133,12 @@ class CashflowAutofillGUI(tk.Tk):
         ttk.Entry(adv_grid, textvariable=self.operator_var).grid(row=1, column=3, sticky="ew", padx=(8, 0), pady=4)
         adv_grid.columnconfigure(1, weight=1)
         adv_grid.columnconfigure(3, weight=1)
+
+        ttk.Checkbutton(
+            advanced,
+            text="接入共享规则库 rules_shared（实验开关，默认关；经 A/B 对拍确认前请勿开启）",
+            variable=self.shared_rules_var,
+        ).pack(anchor="w", pady=(8, 0))
 
         actions = ttk.Frame(root)
         actions.pack(fill="x", pady=(12, 0))
@@ -329,6 +336,7 @@ class CashflowAutofillGUI(tk.Tk):
         self.exclude_var.set("")
         self.owner_var.set(",".join(DEFAULT_OWNER_LEDGER_KEYWORDS))
         self.operator_var.set(",".join(DEFAULT_OPERATOR_LEDGER_KEYWORDS))
+        self.shared_rules_var.set(False)
         self._scan_source_dir()
         self.log("已恢复默认设置。")
 
@@ -348,6 +356,7 @@ class CashflowAutofillGUI(tk.Tk):
                 ledger_exclude=split_keywords(self.exclude_var.get()),
                 owner_ledger_keywords=split_keywords(self.owner_var.get()),
                 operator_ledger_keywords=split_keywords(self.operator_var.get()),
+                use_shared_rules=self.shared_rules_var.get(),
             )
         except Exception as exc:
             messagebox.showerror("参数错误", str(exc))
