@@ -71,7 +71,7 @@ class CashflowAutofillGUI(tk.Tk):
         self.operator_var = tk.StringVar(value=",".join(DEFAULT_OPERATOR_LEDGER_KEYWORDS))
         self.status_var = tk.StringVar(value="就绪")
         self.scan_result_var = tk.StringVar(value="")
-        self.shared_rules_var = tk.BooleanVar(value=False)
+        self.shared_rules_var = tk.BooleanVar(value=True)
 
     def _build_ui(self) -> None:
         root = ttk.Frame(self, padding=12)
@@ -136,7 +136,7 @@ class CashflowAutofillGUI(tk.Tk):
 
         ttk.Checkbutton(
             advanced,
-            text="接入共享规则库 rules_shared（实验开关，默认关；经 A/B 对拍确认前请勿开启）",
+            text="接入共享规则库 rules_shared（已默认开启；取消勾选可关闭，回到 一级规则→CSV规则 旧口径）",
             variable=self.shared_rules_var,
         ).pack(anchor="w", pady=(8, 0))
 
@@ -336,7 +336,7 @@ class CashflowAutofillGUI(tk.Tk):
         self.exclude_var.set("")
         self.owner_var.set(",".join(DEFAULT_OWNER_LEDGER_KEYWORDS))
         self.operator_var.set(",".join(DEFAULT_OPERATOR_LEDGER_KEYWORDS))
-        self.shared_rules_var.set(False)
+        self.shared_rules_var.set(True)
         self._scan_source_dir()
         self.log("已恢复默认设置。")
 

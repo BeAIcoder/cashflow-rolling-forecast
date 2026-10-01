@@ -18,6 +18,7 @@ import pandas as pd
 
 from cashflow_autofill import (
     SHARED_TO_V1_CATEGORY_MAP,
+    RunConfig,
     classify_single_row,
     load_rule_table,
     load_shared_rules,
@@ -132,6 +133,11 @@ def main() -> int:
     check("收入侧接线仅未知款项退回", [r["shared_category"] for r in shared_rules if r["kind"] == "income"], ["未知款项退回"])
     check("不接线类别数", 28 - len(shared_rules), 7)
     check("映射表条目数", len(SHARED_TO_V1_CATEGORY_MAP), 21)
+    check(
+        "RunConfig.use_shared_rules 默认开（2026-10-01 裁决确认转正）",
+        RunConfig(base_dir=BASE_DIR, source_dir=BASE_DIR, output_dir=BASE_DIR).use_shared_rules,
+        True,
+    )
 
     print("== match_rule 大小写选项 ==")
     check("默认敏感（现状）", match_rule("POS机费", {"include_any": ["pos"]}), False)

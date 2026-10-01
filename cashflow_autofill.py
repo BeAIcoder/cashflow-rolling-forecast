@@ -432,7 +432,8 @@ OWNER_RENT_LIKE_CATEGORIES = {
 # ======================================================================
 # 共享规则库接线（R-5，2026-10-01）
 # ----------------------------------------------------------------------
-# 【草案，A/B 差异点需用户签字后才可默认开启】
+# 【已确认 2026-10-01：3 类"待用户裁决"项经用户签字维持草案映射，
+#   JSON tier 转为默认开启】
 # 本映射表把 rules_shared/classification_rules.json 的 28 个共享类别逐一
 # 裁决为 V1 的 (kind, category_name[, row_key])：
 # - category_name 优先复用 V1 既有口径名，保证 resolve_row_key 经
@@ -440,10 +441,10 @@ OWNER_RENT_LIKE_CATEGORIES = {
 #   解析且汇总标签与既有产出一致；无对应口径名的用显式 row_key 锁定模板行。
 # - 裁决"不接线"的类别不生成规则（不进本表），理由见表尾清单。
 # - 共享 json 文档顺序即优先级（首中优先），load_shared_rules 保持该顺序。
-# - 已知差异风险（对拍重点复核）：共享「租金支出」关键词含裸"租金"，
-#   "宿舍租金"类摘要会命中（V1 口径应归人工成本）；共享「保证金退回」关键词
-#   含裸"退回/退还"，非保证金类退款也会命中。均为共享 json 自身口径，
-#   此处忠实转译，取舍交 A/B 对拍与用户裁决。
+# - 已知差异风险（新月份数据上线前重跑 A/B 对拍复核）：共享「租金支出」
+#   关键词含裸"租金"，"宿舍租金"类摘要会命中（V1 口径应归人工成本）；
+#   共享「保证金退回」关键词含裸"退回/退还"，非保证金类退款也会命中。
+#   均为共享 json 自身口径，此处忠实转译，用户已确认接受（2026-10-01）。
 # ======================================================================
 SHARED_RULES_REL_PATH = Path("rules_shared") / "classification_rules.json"
 
@@ -457,7 +458,7 @@ SHARED_TO_V1_CATEGORY_MAP: dict[str, dict[str, str]] = {
     "公共事业费": {"kind": "expense", "category_name": "公共事业费"},
     # V1 无信息系统行，与 PRIMARY「信息系统/软件服务→其他业务支出」一致
     "信息系统成本": {"kind": "expense", "category_name": "其他业务支出"},
-    # 待用户裁决：V1 无招商行，草案归行政费用（备选：企划费用）
+    # 已确认 2026-10-01：V1 无招商行，归行政费用（备选企划费用经裁决不采用）
     "招商费用": {"kind": "expense", "category_name": "行政费用"},
     "行政费用": {"kind": "expense", "category_name": "行政费用"},
     # V1 口径名为"运营企划费用"，解析到"企划费用"行
@@ -473,9 +474,9 @@ SHARED_TO_V1_CATEGORY_MAP: dict[str, dict[str, str]] = {
     "租金支出": {"kind": "expense", "category_name": "业主租金支出"},
     # 退保证金/押金是现金流出，归保证金支出行
     "保证金退回": {"kind": "expense", "category_name": "保证金支出"},
-    # 待用户裁决：V1 无销售费用行，草案归行政费用（备选：企划费用）
+    # 已确认 2026-10-01：V1 无销售费用行，归行政费用（备选企划费用经裁决不采用）
     "销售费用": {"kind": "expense", "category_name": "行政费用"},
-    # 待用户裁决：V1 无营业外行，草案归兜底的其他业务支出
+    # 已确认 2026-10-01：V1 无营业外行，归兜底的其他业务支出
     "营业外支出": {"kind": "expense", "category_name": "其他业务支出"},
     # 与 PRIMARY/CSV「工会经费→人工成本」一致
     "工会经费": {"kind": "expense", "category_name": "人工成本"},
@@ -532,9 +533,9 @@ class RunConfig:
     operator_ledger_keywords: list[str] = field(default_factory=lambda: DEFAULT_OPERATOR_LEDGER_KEYWORDS.copy())
     prev_template_file: Path | None = None
     other_funds_file: Path | None = None
-    # R-5：接入共享规则库（rules_shared/classification_rules.json）的实验开关，
-    # 默认关；开启后在一级规则之后、CSV 规则之前插入共享规则 tier
-    use_shared_rules: bool = False
+    # R-5：接入共享规则库（rules_shared/classification_rules.json），
+    # 2026-10-01 裁决确认后默认开启；置 False 回到 一级规则→CSV规则 旧路径
+    use_shared_rules: bool = True
 
 
 @dataclass
@@ -614,10 +615,11 @@ def parse_args() -> argparse.Namespace:
         help="上月现金流量滚动预测模板文件，用于滚动填充计划列数据。",
     )
     parser.add_argument(
-        "--shared-rules",
-        action="store_true",
-        help="接入共享规则库 rules_shared/classification_rules.json（R-5 实验开关，默认关；"
-        "开启后在一级规则与CSV规则之间插入共享规则 tier，大小写不敏感匹配）。",
+        "--no-shared-rules",
+        dest="use_shared_rules",
+        action="store_false",
+        help="关闭共享规则库 rules_shared/classification_rules.json 接入（R-5，默认开；"
+        "关闭后分类路径回到 一级规则→CSV规则，与接入前逐字节等价）。",
     )
     return parser.parse_args()
 
@@ -638,7 +640,7 @@ def main() -> int:
         owner_ledger_keywords=[item for item in args.owner_ledger_keywords if item],
         operator_ledger_keywords=[item for item in args.operator_ledger_keywords if item],
         prev_template_file=args.prev_template.resolve() if args.prev_template else None,
-        use_shared_rules=args.shared_rules,
+        use_shared_rules=args.use_shared_rules,
     )
     result = run_autofill(config)
     print("自动填报完成")
@@ -1318,8 +1320,8 @@ def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConf
             operator_keywords=config.operator_ledger_keywords,
         )
     )
-    # R-5：共享规则 tier 默认关；开启时从 <base_dir>/rules_shared 加载，
-    # 开关关闭则 shared_rules 为空列表，分类路径与接入前逐字节等价
+    # R-5：共享规则 tier 默认开（2026-10-01 裁决确认）；开启时从 <base_dir>/rules_shared
+    # 加载，开关关闭则 shared_rules 为空列表，分类路径与接入前逐字节等价
     shared_rules: list[dict] = []
     if config.use_shared_rules:
         shared_path = config.base_dir / SHARED_RULES_REL_PATH
@@ -1530,7 +1532,7 @@ def classify_single_row(
             if row_key:
                 return row_key, rule["category_name"], f"一级规则: {','.join(rule['include_any'])}", False
 
-    # R-5 共享规则 tier（默认关）：位于一级规则之后、CSV 规则之前。
+    # R-5 共享规则 tier（2026-10-01 起默认开）：位于一级规则之后、CSV 规则之前。
     # 开关关闭时 shared_rules 为空，本循环不执行，分类路径与接入前一致。
     # 共享 json 含 pos/IT/ipv6 等小写关键词，本 tier 使用大小写不敏感匹配。
     for rule in shared_rules or []:
