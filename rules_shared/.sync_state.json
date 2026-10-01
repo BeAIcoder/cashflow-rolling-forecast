@@ -1,0 +1,6 @@
+{
+  "source": "D:\\资产库\\01-财税自动化\\现金流滚动预测\\费用分类汇总系统-v2.0\\classification_rules.json",
+  "sha256": "d8a24a38f7810ba4c73badc4806e9b3905f6daeeed4f5158993ed5c09c6a7bb5",
+  "synced_at": "2026-10-01T12:01:26",
+  "note": "【自动生成】由 V1/sync_classification_rules.py 从 ../费用分类汇总系统-v2.0/classification_rules.json 同步，禁止手改；修改共享分类规则请改权威源后重新执行同步。"
+}
