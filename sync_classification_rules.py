@@ -65,10 +65,11 @@ def main() -> int:
         print(f"分类规则副本无漂移（sha256 {src_d[:12]}）")
         return 0
 
+    payload = SRC.read_bytes()
+    # 先校验源是合法 JSON 再落盘副本：源损坏时不静默扩散
+    json.loads(payload.decode("utf-8"))
     DST.parent.mkdir(parents=True, exist_ok=True)
-    DST.write_bytes(SRC.read_bytes())
-    # 顺便校验副本是合法 JSON，源损坏时不静默扩散
-    json.loads(DST.read_text(encoding="utf-8"))
+    DST.write_bytes(payload)
     _write_state(_sha256(SRC))
     print(f"已同步: {SRC.name} -> {DST.relative_to(HERE)}（{DST.stat().st_size} 字节）")
     return 0
