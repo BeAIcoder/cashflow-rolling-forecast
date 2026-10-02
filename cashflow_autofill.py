@@ -110,6 +110,24 @@ MANAGED_ROW_KEYS = [
 
 PRIMARY_RULES = [
     {
+        # 收入冲回（2026-10-02 M03 分项对账实证）：此前收入的误打款/待确认款项退回，
+        # M03 以负数冲减本期"销售商品收到的现金"（如 9 月扩尚文化误打款退还 13,800，
+        # 与 8 月原收入对称），须冲减收入行而非计支出。配合 classify_transactions
+        # 的方向翻转（expense 负收入）使用，须置于收入规则首位。
+        "kind": "income",
+        "category_name": "其他业务收入",
+        "row_key": "乙方（云泰方）|其他业务收入",
+        "include_any": [
+            "误打款退还",
+            "误打款退回",
+            "待确认款项退还",
+            "待确认款项退回",
+            "未知款项退还",
+            "未知款项退回",
+        ],
+        "exclude_any": [],
+    },
+    {
         "kind": "income",
         "category_name": "委托管理费收入",
         "include_any": ["委托管理费"],
@@ -515,6 +533,7 @@ class SourceFiles:
     prev_template_file: Path | None = None
     other_funds_file: Path | None = None
     m03_file: Path | None = None
+    funding_plan_file: Path | None = None
 
 
 @dataclass
@@ -536,6 +555,11 @@ class RunConfig:
     # R-5：接入共享规则库（rules_shared/classification_rules.json），
     # 2026-10-01 裁决确认后默认开启；置 False 回到 一级规则→CSV规则 旧路径
     use_shared_rules: bool = True
+    # 资金计划刷新（2026-10-02）：当期《资金计划》xlsx 覆盖的月份，主表计划列与
+    # 副表（必须支付表）黄色区以资金计划万元数为准（填表说明第6条口径）；
+    # 未覆盖月份的副表回归"主表同月计划镜像"，消除上月底稿遗留占位数
+    use_funding_plan: bool = True
+    funding_plan_file: Path | None = None
 
 
 @dataclass
@@ -621,6 +645,18 @@ def parse_args() -> argparse.Namespace:
         help="关闭共享规则库 rules_shared/classification_rules.json 接入（R-5，默认开；"
         "关闭后分类路径回到 一级规则→CSV规则，与接入前逐字节等价）。",
     )
+    parser.add_argument(
+        "--funding-plan",
+        type=Path,
+        help="手动指定当期资金计划 xlsx（默认自动识别源目录中含'资金计划'的文件）。",
+    )
+    parser.add_argument(
+        "--no-funding-plan",
+        dest="use_funding_plan",
+        action="store_false",
+        help="关闭资金计划刷新（默认开：主表计划列与副表黄色区按当期资金计划万元数刷新，"
+        "副表其余月份列回归主表同月计划镜像）。",
+    )
     return parser.parse_args()
 
 
@@ -641,6 +677,8 @@ def main() -> int:
         operator_ledger_keywords=[item for item in args.operator_ledger_keywords if item],
         prev_template_file=args.prev_template.resolve() if args.prev_template else None,
         use_shared_rules=args.use_shared_rules,
+        use_funding_plan=args.use_funding_plan,
+        funding_plan_file=args.funding_plan,
     )
     result = run_autofill(config)
     print("自动填报完成")
@@ -674,6 +712,7 @@ def run_autofill(config: RunConfig) -> RunResult:
         rules_file=config.rules_file,
         prev_template_file=config.prev_template_file,
         other_funds_file=config.other_funds_file,
+        funding_plan_file=config.funding_plan_file,
     )
     if source_files.prev_template_file:
         print(f"发现上月模板: {source_files.prev_template_file.name}")
@@ -756,6 +795,36 @@ def run_autofill(config: RunConfig) -> RunResult:
         income_policy=config.income_policy,
     )
 
+    # 资金计划刷新（2026-10-02）：当期《资金计划》覆盖的月份，主表计划列与副表
+    # 黄色区（必须支付表）以资金计划万元数为准（填表说明第6条+用户裁决）；
+    # 副表未覆盖月份回归主表同月计划镜像，消除上月底稿遗留占位数
+    funding_changes: dict[str, list[dict]] = {}
+    funding_plan_month = config.actual_month + 1 if config.actual_month < 12 else 1
+    if config.use_funding_plan and source_files.funding_plan_file:
+        funding_plan = read_funding_plan(source_files.funding_plan_file, funding_plan_month)
+        if funding_plan:
+            wb_out = load_workbook(workbook_output)
+            ws_out = select_prediction_sheet(wb_out)
+            funding_changes = apply_funding_plan(ws_out, funding_plan, funding_plan_month)
+            wb_out.save(workbook_output)
+            applied = len(funding_changes.get("主表", [])) + len(funding_changes.get("副表", []))
+            print(
+                f"资金计划刷新: {source_files.funding_plan_file.name}（{funding_plan_month}月计划），"
+                f"主表 {len(funding_changes.get('主表', []))} 项、副表 {len(funding_changes.get('副表', []))} 项更新"
+                if applied
+                else f"资金计划刷新: {funding_plan_month}月计划与现值一致，无变更"
+            )
+        else:
+            print(f"[资金计划] 文件存在但未找到 {funding_plan_month} 月计划 sheet，跳过刷新")
+    elif not config.use_funding_plan:
+        print("资金计划刷新: 已通过 --no-funding-plan 关闭")
+    roll_forward_summary["funding_plan"] = {
+        "file": str(source_files.funding_plan_file) if source_files.funding_plan_file else "",
+        "month": funding_plan_month,
+        "applied": bool(funding_changes),
+        "changes": funding_changes,
+    }
+
     # M03 现金流量表对账校验：经营收入 vs 模板收入、净增加额 vs 模板净现金流
     m03_data = read_m03_cashflow(source_files.m03_file)
     if m03_data:
@@ -775,10 +844,88 @@ def run_autofill(config: RunConfig) -> RunResult:
             m03_reconcile["sales_diff"] = template_revenue_yuan - m03_data["operating_inflow"]
         if m03_data.get("net_increase") and template_net is not None:
             m03_reconcile["net_diff"] = template_net - m03_data["net_increase"]
+
+        # 分项桥接（2026-10-02 断根改造）：模板支出含投资/筹资性质行（租金支出=整租
+        # 租金预付、工程成本/工程改造支出=资本性支出），M03 将其列投资/筹资活动；
+        # 桥接时从工具经营流出剥离，与 M03 分项一一对应：
+        #   经营流入小计: 工具非排除收入 ↔ M03 经营流入
+        #   流出合计:     工具非排除支出(含投资/筹资性质行) ↔ M03 经营+投资+筹资流出
+        #   非经营净额:   工具排除净额 − 投资/筹资性质支出行 ↔ M03 投资净额+筹资净额+汇率
+        #   净增加额:     工具全账净额 ↔ M03 净增加额。四行差异应全为 0。
+        income_all = float(classified.loc[classified["kind"] == "income", "amount_yuan"].sum())
+        expense_all = float(classified.loc[classified["kind"] == "expense", "amount_yuan"].sum())
+        income_op = float(classified.loc[(classified["kind"] == "income") & (classified["row_key"] != "EXCLUDE"), "amount_yuan"].sum())
+        expense_op = float(classified.loc[(classified["kind"] == "expense") & (classified["row_key"] != "EXCLUDE"), "amount_yuan"].sum())
+        exclude_net = (income_all - income_op) - (expense_all - expense_op)
+        nonop_row_keys = ("租金支出", "工程成本", "工程改造支出")
+        nonop_expense = float(
+            classified.loc[
+                (classified["kind"] == "expense") & (classified["row_key"].isin(nonop_row_keys)),
+                "amount_yuan",
+            ].sum()
+        )
+        tool_operating_outflow = expense_op - nonop_expense
+        tool_nonop = exclude_net - nonop_expense
+        m03_reconcile["tool_inflow"] = income_op
+        m03_reconcile["tool_outflow"] = expense_op
+        m03_reconcile["tool_operating_outflow"] = tool_operating_outflow
+        m03_reconcile["tool_nonop_net"] = tool_nonop
+        m03_reconcile["tool_net_increase"] = income_all - expense_all
+        total_outflow_m03 = None
+        if m03_data.get("operating_outflow") is not None:
+            total_outflow_m03 = m03_data.get("operating_outflow", 0.0) + m03_data.get("investing_outflow", 0.0) + m03_data.get("financing_outflow", 0.0)
+        bridge_rows = [
+            ("经营活动现金流入小计", m03_data.get("operating_inflow"), income_op),
+            ("流出合计（经营+投资+筹资流出）", total_outflow_m03, expense_op),
+            ("非经营净额（内部往来/投资/筹资/汇率）", m03_data.get("nonop_net"), tool_nonop),
+            ("现金及现金等价物净增加额", m03_data.get("net_increase"), income_all - expense_all),
+        ]
+        m03_reconcile["bridge"] = [
+            {"item": name, "m03": m03, "tool": tool, "diff": (tool - m03) if m03 is not None else None}
+            for name, m03, tool in bridge_rows
+        ]
+        for name, m03, tool in bridge_rows:
+            if m03 is None:
+                continue
+            diff = tool - m03
+            if abs(diff) > 20000:
+                print(f"[M03分项对账] {name}: 工具 {tool:,.2f} vs M03 {m03:,.2f}，差异 {diff:,.2f} 元（>2万），请核对分类")
         roll_forward_summary["m03_reconcile"] = m03_reconcile
         if m03_reconcile.get("sales_diff") is not None and abs(m03_reconcile["sales_diff"]) > 20000:
             print(f"[M03对账] 模板收入 {template_revenue_yuan:,.0f} vs M03经营流入 {m03_data['operating_inflow']:,.0f}，"
                   f"差异 {m03_reconcile['sales_diff']:,.0f} 元（>2万），请核对分类")
+
+    # 数据完整性门禁（2026-10-02）：附件缺失/覆盖不全时在报告显著提示，防静默降级
+    completeness: dict[str, str] = {}
+    if source_files.funding_plan_file is None:
+        completeness["当期资金计划"] = "未提供：主表计划列与副表保持滚动值，未按资金计划刷新"
+    elif not config.use_funding_plan:
+        completeness["当期资金计划"] = "已提供但刷新被关闭（--no-funding-plan），主表计划列与副表保持滚动值"
+    else:
+        completeness["当期资金计划"] = f"已提供（{funding_plan_month}月计划刷新主表与副表黄色区）"
+    if source_files.other_funds_file is None:
+        completeness["其他货币资金辅助账"] = (
+            "未提供：POS 商户收入仅按银行账归集净额计，存在手续费与月末在途差异风险；建议下期补导"
+        )
+    else:
+        completeness["其他货币资金辅助账"] = "已提供（双账合并口径完整）"
+    voucher_books = read_voucher_book_names(source_files.voucher_file)
+    bank_books = sorted(classified["核算账簿"].dropna().unique().tolist())
+    if source_files.voucher_file is None:
+        completeness["凭证列表"] = "未提供：无凭证辅助核验"
+    else:
+        uncovered = [book for book in bank_books if not any(book in name for name in voucher_books)]
+        if uncovered:
+            completeness["凭证列表账簿覆盖"] = (
+                f"不完整：银行账含 {len(bank_books)} 个账簿，凭证列表未覆盖 {'、'.join(uncovered)}；"
+                "这些账簿的凭证辅助核验不可用，如需现金流量标签级对账请按全部账簿导出凭证列表"
+            )
+        else:
+            completeness["凭证列表账簿覆盖"] = f"完整（{len(voucher_books)} 个账簿）"
+    roll_forward_summary["completeness"] = completeness
+    for key, message in completeness.items():
+        if "未提供" in message or "不完整" in message:
+            print(f"[数据完整性] {key}: {message}")
     write_markdown_report(
         report_path=report_output,
         source_files=source_files,
@@ -836,6 +983,7 @@ def discover_source_files(
     rules_file: Path | None,
     prev_template_file: Path | None = None,
     other_funds_file: Path | None = None,
+    funding_plan_file: Path | None = None,
 ) -> SourceFiles:
     bank_path = resolve_optional_file(bank_file, source_dir, ["银行存款辅助明细账"], [".xlsx", ".xls"])
     template_path = resolve_template_file(template_file, base_dir, source_dir)
@@ -861,6 +1009,13 @@ def discover_source_files(
     else:
         prev_template_path = find_prev_template(source_dir, template_path)
 
+    # 资金计划（2026-10-02）：当期月度资金计划，刷新主表计划列与副表黄色区（可选）
+    funding_plan_path: Path | None = None
+    if funding_plan_file:
+        funding_plan_path = funding_plan_file.resolve()
+    else:
+        funding_plan_path = find_first_file(source_dir, ["资金计划"], [".xlsx", ".xls"])
+
     return SourceFiles(
         bank_file=bank_path,
         template_file=template_path,
@@ -870,6 +1025,7 @@ def discover_source_files(
         prev_template_file=prev_template_path,
         other_funds_file=other_funds_path,
         m03_file=m03_path,
+        funding_plan_file=funding_plan_path,
     )
 
 
@@ -971,15 +1127,22 @@ def read_m03_cashflow(path: Path | None) -> dict[str, float]:
 
     返回 {key: 金额(元)}：
       sales_inflow     销售商品、提供劳务收到的现金
+      other_op_inflow  收到其他与经营活动有关的现金
       operating_inflow 经营活动现金流入小计
+      purchase_outflow 购买商品、接受劳务支付的现金
+      payroll_outflow  支付给职工以及为职工支付的现金
+      tax_outflow      支付的各项税费
+      other_op_outflow 支付其他与经营活动有关的现金
       operating_outflow 经营活动现金流出小计
       operating_net    经营活动产生的现金流量净额
+      nonop_net        投资+筹资+汇率变动净额合计（非经营净额）
       net_increase     现金及现金等价物净增加额
     """
     if path is None or not path.exists():
         return {}
 
     result: dict[str, float] = {}
+    nonop_components = 0.0
     wb = load_workbook(path, data_only=True, read_only=True)
     try:
         for sheet_name in wb.sheetnames:
@@ -987,33 +1150,50 @@ def read_m03_cashflow(path: Path | None) -> dict[str, float]:
             for row in ws.iter_rows(values_only=True):
                 if not row:
                     continue
-                # M03 为左右双栏：A列(经营)+F列(投资/筹资/净增加额)，都可能是项目名
+                # M03 为左右双栏：A列(经营)+F列(投资/筹资/净增加额)，都可能是项目名。
+                # 本月金额固定在左栏 B / 右栏 G，其后列为本期累计/上年同月/上年同期，
+                # 不得向后扫描（2026-10-02 实证：购建固定资产本月 0、本期累计 9,560，
+                # 向后扫描会把累计值误当本月，导致非经营净额差 9,560）
                 for label_col, val_col in ((0, 1), (5, 6)):
                     if len(row) <= val_col:
                         continue
                     label = str(row[label_col]).strip() if row[label_col] is not None else ""
                     if not label:
                         continue
-                    value = None
-                    for cell in row[val_col : min(val_col + 4, len(row))]:
-                        if isinstance(cell, (int, float)) and cell != 0:
-                            value = cell
-                            break
-                    if value is None:
+                    cell = row[val_col] if len(row) > val_col else None
+                    if not isinstance(cell, (int, float)) or cell == 0:
                         continue
-                    value = float(value)
+                    value = float(cell)
                     if "销售商品" in label and "收到" in label:
                         result["sales_inflow"] = value
+                    elif "收到其他与经营活动有关的现金" in label:
+                        result["other_op_inflow"] = value
                     elif "经营活动现金流入小计" in label:
                         result["operating_inflow"] = value
+                    elif "购买商品" in label and "支付" in label:
+                        result["purchase_outflow"] = value
+                    elif "支付给职工" in label:
+                        result["payroll_outflow"] = value
+                    elif label.startswith("支付的各项税费"):
+                        result["tax_outflow"] = value
+                    elif "支付其他与经营活动有关的现金" in label:
+                        result["other_op_outflow"] = value
                     elif "经营活动现金流出小计" in label:
                         result["operating_outflow"] = value
                     elif "经营活动产生的现金流量净额" in label:
                         result["operating_net"] = value
+                    elif "投资活动现金流出小计" in label:
+                        result["investing_outflow"] = value
+                    elif "筹资活动现金流出小计" in label:
+                        result["financing_outflow"] = value
+                    elif "投资活动产生的现金流量净额" in label or "筹资活动产生的现金流量净额" in label or "汇率变动" in label:
+                        nonop_components += value
                     elif "现金及现金等价物净增加额" in label:
                         result["net_increase"] = value
     finally:
         wb.close()
+    if nonop_components:
+        result["nonop_net"] = nonop_components
     return result
 
 
@@ -1033,6 +1213,220 @@ def _template_revenue(workbook_path: Path, actual_month: int) -> float:
             wb.close()
     except Exception:
         return 0.0
+
+
+FUNDING_PLAN_SUMMARY_ROWS = {
+    "甲方收入合计",
+    "乙方收入合计",
+    "经营支出小计",
+    "支出合计",
+    "净现金流",
+    "金额合计",
+    "预计本月支出金额合计",
+}
+
+
+def read_funding_plan(path: Path | None, target_month: int) -> dict[str, float]:
+    """读取当期《资金计划》xlsx 的成本费用支出计划（单位：万元）。
+
+    文件特征（2026年10月实例）：多个历史遗留 sheet（滇池银河/袁晓岑/现金预测汇总），
+    目标 sheet 的首行标题含"XXXX年N月"且前几行含"成本费用支出计划"结构标记；
+    sheet 名可能滞后（名为"2026年9月"内容实为 10 月计划），必须按标题行选择。
+    返回 {canonical_key: 万元值}，key 形如 "甲方|租金及物业"/"乙方|租金/物业"/"公共事业费"。
+    """
+    if path is None or not path.exists():
+        return {}
+
+    import re as _re
+
+    target_sheet = None
+    wb = load_workbook(path, data_only=True, read_only=True)
+    try:
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            title_text = ""
+            structure_ok = False
+            for r in range(1, 6):
+                for c in range(1, 4):
+                    v = ws.cell(row=r, column=c).value
+                    if v is None:
+                        continue
+                    text = str(v)
+                    if r == 1:
+                        title_text += text + " "
+                    if "成本费用支出计划" in text or "现金收支项目" in text:
+                        structure_ok = True
+            if not structure_ok:
+                continue
+            m = _re.search(r"(20\d{2})年(\d{1,2})月", title_text)
+            if m and int(m.group(2)) == target_month:
+                target_sheet = ws
+                break
+    except Exception:
+        wb.close()
+        return {}
+    if target_sheet is None:
+        wb.close()
+        return {}
+
+    plan: dict[str, float] = {}
+    block = "owner"  # 依次经历 owner(甲方收入) -> operator(乙方收入) -> expense(支出)
+    try:
+        for row in target_sheet.iter_rows(min_row=1, max_row=60, max_col=6, values_only=True):
+            label = str(row[1]).strip() if len(row) > 1 and row[1] is not None else ""
+            if not label:
+                continue
+            if label in FUNDING_PLAN_SUMMARY_ROWS:
+                if label == "甲方收入合计":
+                    block = "operator"
+                elif label == "乙方收入合计":
+                    block = "expense"
+                continue
+            if label.startswith(("单独列示", "投融资", "填报日账面资金", "三公经费", "在职员工人工成本", "外包人工成本")):
+                continue
+            amount = None
+            if len(row) > 3 and isinstance(row[3], (int, float)):
+                amount = float(row[3])
+            if amount is None:
+                continue
+            if block == "owner":
+                plan[f"甲方|{label}"] = amount
+            elif block == "operator":
+                plan[f"乙方|{label}"] = amount
+            else:
+                plan[label] = amount
+    finally:
+        wb.close()
+    return plan
+
+
+def apply_funding_plan(
+    worksheet,
+    funding_plan: dict[str, float],
+    target_month: int,
+) -> dict[str, list[dict]]:
+    """把资金计划（万元）刷新进已填报工作簿的计划列。
+
+    - 主表：{target_month}月计划列，按资金计划逐项刷新（甲方/乙方收入+支出）；
+    - 副表（必须支付表）：资金计划月份列以资金计划为准（用户裁决，黄色区）；
+      其余月份列回归"主表同月计划镜像"，消除上月底稿遗留的占位数
+      （2026-10-02 实证：上月底稿副表工程改造支出行硬编码 10,11,12,13,14,15）。
+    返回 {sheet区: [ {项目, 月份, 原值, 新值} ]} 供报告披露。
+    """
+    from openpyxl.utils import get_column_letter as _gcl
+
+    header_row = 4
+    month_col: int | None = None
+    month_cols: dict[int, int] = {}
+    for c in range(1, worksheet.max_column + 1):
+        v = worksheet.cell(row=header_row, column=c).value
+        if isinstance(v, str) and v.strip().endswith("月计划"):
+            try:
+                m = int(v.strip().replace("月计划", "").strip())
+            except ValueError:
+                continue
+            month_cols[m] = c
+            if m == target_month:
+                month_col = c
+    if month_col is None:
+        return {}
+
+    # 主表行索引（B列标签；"其他业务收入"在甲方/乙方各出现一次，按出现顺序区分）
+    main_rows: dict[tuple[str, str], int] = {}
+    label_rows: dict[str, int] = {}
+    block = "owner"
+    seen_owner_other = False
+    for r in range(5, 41):
+        label = worksheet.cell(row=r, column=2).value
+        label = str(label).strip() if label is not None else ""
+        if not label:
+            continue
+        if label == "甲方收入合计":
+            block = "operator"
+            continue
+        if label == "收入小计":
+            block = "expense"
+            continue
+        if label in ("乙方收入合计", "经营支出小计", "支出合计", "净现金流"):
+            continue
+        if block == "owner":
+            main_rows[("owner", label)] = r
+            if label == "其他业务收入":
+                seen_owner_other = True
+        elif block == "operator":
+            main_rows[("operator", label)] = r
+        else:
+            label_rows.setdefault(label, r)
+
+    def resolve_main_row(key: str) -> int | None:
+        if key.startswith("甲方|"):
+            return main_rows.get(("owner", key.split("|", 1)[1]))
+        if key.startswith("乙方|"):
+            return main_rows.get(("operator", key.split("|", 1)[1]))
+        return label_rows.get(key)
+
+    changes: dict[str, list[dict]] = {"主表": [], "副表": []}
+
+    # 1) 主表刷新
+    for key, value in funding_plan.items():
+        row = resolve_main_row(key)
+        if row is None:
+            continue
+        cell = worksheet.cell(row=row, column=month_col)
+        old = cell.value
+        if isinstance(old, str) and old.startswith("="):
+            continue  # 公式行（小计/合计）不动
+        if old is None or abs(float(old) - value) > 1e-9:
+            cell.value = value
+            cell.number_format = "0.00"
+            name = key.split("|", 1)[1] if "|" in key else key
+            side = "甲方" if key.startswith("甲方|") else ("乙方" if key.startswith("乙方|") else "支出")
+            changes["主表"].append({"项目": f"{side}·{name}", "原值(万元)": old, "新值(万元)": value})
+
+    # 2) 副表刷新（列24=项目 的副表块）
+    sub_header_row = None
+    for r in range(29, 45):
+        if str(worksheet.cell(row=r, column=24).value or "").strip() == "项目":
+            sub_header_row = r
+            break
+    if sub_header_row is None:
+        return changes
+
+    sub_month_cols: dict[int, int] = {}
+    for c in range(25, worksheet.max_column + 1):
+        v = worksheet.cell(row=sub_header_row, column=c).value
+        if isinstance(v, str) and v.strip().endswith("月计划"):
+            try:
+                sub_month_cols[int(v.strip().replace("月计划", "").strip())] = c
+            except ValueError:
+                continue
+
+    for r in range(sub_header_row + 1, sub_header_row + 12):
+        name = str(worksheet.cell(row=r, column=24).value or "").strip()
+        if not name or name == "合计":
+            continue
+        main_row = label_rows.get(name)
+        for month, col in sub_month_cols.items():
+            cell = worksheet.cell(row=r, column=col)
+            old = cell.value
+            if isinstance(old, str) and old.startswith("="):
+                continue
+            new_value = None
+            if month == target_month:
+                new_value = funding_plan.get(name)
+            if new_value is None and main_row is not None:
+                main_cell = worksheet.cell(row=main_row, column=month_cols.get(month, month_col))
+                if not (isinstance(main_cell.value, str) and main_cell.value.startswith("=")):
+                    new_value = main_cell.value
+            if new_value is None:
+                continue
+            if old is None or abs(float(old) - float(new_value)) > 1e-9:
+                cell.value = new_value
+                cell.number_format = "0.00"
+                changes["副表"].append(
+                    {"项目": name, "月份": f"{month}月", "原值(万元)": old, "新值(万元)": new_value}
+                )
+    return changes
 
 
 def compute_template_net_cashflow(workbook_path: Path, actual_month: int) -> float | None:
@@ -1122,6 +1516,40 @@ def enrich_transactions_with_voucher_context(df: pd.DataFrame, voucher_df: pd.Da
     return enriched
 
 
+def _voucher_sheet_book_name(path: Path, sheet_name: str) -> str:
+    """单个凭证 sheet 的账簿名：sheet 名即真实账簿名时直接用；
+    泛名（Sheet1 等）时读该 sheet 表头"账簿：X 期间"提取。"""
+    if sheet_name and not sheet_name.lower().startswith("sheet"):
+        return sheet_name
+    try:
+        raw = pd.read_excel(path, sheet_name=sheet_name, header=None, nrows=2)
+        for cell in raw.astype(str).values.flatten():
+            token = str(cell).strip()
+            if token.startswith("账簿：") or token.startswith("账簿:"):
+                name = token.replace("账簿：", "", 1).replace("账簿:", "", 1).strip()
+                parts = name.split()
+                if parts:
+                    return parts[0]
+    except Exception:
+        pass
+    return sheet_name
+
+
+def read_voucher_book_names(path: Path | None) -> list[str]:
+    """凭证列表覆盖的全部账簿名单（每 sheet 一个账簿），用于数据完整性门禁。"""
+    names: list[str] = []
+    if path is None or not path.exists():
+        return names
+    try:
+        for sheet_name in pd.ExcelFile(path).sheet_names:
+            name = _voucher_sheet_book_name(path, sheet_name)
+            if name and name not in names:
+                names.append(name)
+    except Exception:
+        pass
+    return names
+
+
 def read_voucher_list(path: Path | None) -> pd.DataFrame:
     columns = [
         "核算账簿",
@@ -1147,7 +1575,8 @@ def read_voucher_list(path: Path | None) -> pd.DataFrame:
         if "凭证号" not in sheet_df.columns:
             continue
         sheet_df = sheet_df[sheet_df["凭证号"].notna()].copy()
-        sheet_df["核算账簿"] = sheet_name
+        # 账簿名：sheet 名即真实账簿名（本项目导出惯例）；泛名 sheet 回退读表头"账簿：X"
+        sheet_df["核算账簿"] = _voucher_sheet_book_name(path, sheet_name)
         sheet_df["凭证号标准"] = sheet_df["凭证号"].apply(normalize_voucher_number)
         if "分录摘要" not in sheet_df.columns:
             sheet_df["分录摘要"] = ""
@@ -1311,6 +1740,28 @@ def load_shared_rules(json_path: Path) -> list[dict]:
     return rules
 
 
+INCOME_REFUND_KEYWORDS = [
+    "误打款退还",
+    "误打款退回",
+    "待确认款项退还",
+    "待确认款项退回",
+    "未知款项退还",
+    "未知款项退回",
+]
+
+
+def is_income_refund_row(row: pd.Series) -> bool:
+    """银行流出中属于"此前已计收入的款项退回"的行。
+
+    M03 口径（2026-10-02 实证）：此类退回以负数冲减本期经营流入（销售商品），
+    与原收入笔对称；工具侧翻转为负收入参与收入行合计，而非计入支出。
+    """
+    if str(row.get("kind")) != "expense":
+        return False
+    text = str(row.get("摘要", ""))
+    return any(keyword in text for keyword in INCOME_REFUND_KEYWORDS)
+
+
 def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConfig) -> pd.DataFrame:
     classified = df.copy()
     classified["ledger_side"] = classified["核算账簿"].apply(
@@ -1320,6 +1771,13 @@ def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConf
             operator_keywords=config.operator_ledger_keywords,
         )
     )
+    # 收入冲回（2026-10-02 M03 分项对账实证）：先于分类把"误打款/待确认款项退还"
+    # 类银行流出翻转为负收入，分类后归入收入行冲减，与 M03 冲减销售商品口径一致
+    refund_mask = classified.apply(is_income_refund_row, axis=1)
+    if refund_mask.any():
+        classified.loc[refund_mask, "kind"] = "income"
+        classified.loc[refund_mask, "amount_yuan"] = -classified.loc[refund_mask, "amount_yuan"].astype(float)
+        print(f"收入冲回翻转: {int(refund_mask.sum())} 笔（此前收入的误打款/待确认款项退回，冲减本期收入）")
     # R-5：共享规则 tier 默认开（2026-10-01 裁决确认）；开启时从 <base_dir>/rules_shared
     # 加载，开关关闭则 shared_rules 为空列表，分类路径与接入前逐字节等价
     shared_rules: list[dict] = []
@@ -1580,6 +2038,21 @@ def should_exclude_transaction(text: str, counterpart_account: str = "") -> bool
     # 排除原则：只排除公司内部资金往来/划拨，以及冲回/结转类非现金收支
     # "待确认款项"只是科目暂挂（对方科目可能为外部单位），不是内部往来，不在此排除，
     # 由分类规则按摘要/对方科目继续归入对应科目（如待清算商户款项归租金收入）
+    #
+    # 应付账款_内部单位 不排除（2026-10-02 M03 分项对账实证）：集中支付模式下项目
+    # 直接对外付款挂账总部，款实际付给合并范围外供应商（如园城付三季度物业费
+    # 131,471.33，M03 计入"购买商品接受劳务支付的现金"），按内部往来排除会漏计
+    # 真实经营流出。仅当摘要呈资金划拨/调拨特征时仍按划拨排除。
+    if "应付账款_内部单位" in counterpart_account:
+        if not any(keyword in text for keyword in ("资金划拨", "划拨", "调拨")):
+            return False
+    # 租赁付款额 不排除（2026-10-02 M03 分项对账实证）：整租租金预付款 150 万进 M03
+    # "支付其他与筹资活动有关的现金"且未被汇总抵销=收款方（业主公司）在合并范围外，
+    # 属真实租赁付款；8月同性质付款计入租金支出行并与 M03 对平。对方科目挂
+    # "租赁负债_内部单位"指总部持有租赁负债，不代表收款方为内部单位。
+    if "租赁付款额" in counterpart_account and "资金划拨" not in text:
+        if any(keyword in text for keyword in ("租金", "租赁")):
+            return False
     if any(keyword in text for keyword in EXCLUSION_KEYWORDS):
         return True
 
@@ -1787,6 +2260,20 @@ def extract_template_baseline(template_path: Path, actual_month: int) -> tuple[p
 
 
 def build_variance_df(baseline_df: pd.DataFrame, fill_df: pd.DataFrame) -> pd.DataFrame:
+    if "row_key" not in baseline_df.columns:
+        # 模板未检出“X月实际”列（预测期模板仅列计划列）时无正式底稿基准可比，
+        # 返回带标准列的空表，由下游按“无差异预警”呈现，而非 merge 缺列崩溃
+        return pd.DataFrame(
+            columns=[
+                "row_key",
+                "模板行号",
+                "基准金额（万元）",
+                "本次金额（万元）",
+                "差异（万元）",
+                "预警等级",
+                "预警说明",
+            ]
+        )
     current_df = (
         fill_df.groupby("row_key", dropna=False)["金额（万元）"]
         .sum()
@@ -2422,6 +2909,48 @@ def write_markdown_report(
     if ledger_excludes:
         lines.append(f"- 核算账簿过滤（排除）：`{', '.join(ledger_excludes)}`")
     lines.append("")
+    completeness = (roll_forward_summary or {}).get("completeness") or {}
+    if completeness:
+        lines.append("### 数据完整性门禁")
+        lines.append("")
+        for key, message in completeness.items():
+            mark = "✅" if ("已提供" in message or "完整（" in message) else "⚠"
+            lines.append(f"- {mark} **{key}**：{message}")
+        lines.append("")
+    funding_info = (roll_forward_summary or {}).get("funding_plan") or {}
+    funding_changes = funding_info.get("changes") or {}
+    if funding_info:
+        month = funding_info.get("month")
+        lines.append(f"### 资金计划刷新（{month}月计划，万元）")
+        lines.append("")
+        if funding_info.get("file"):
+            lines.append(f"- 资金计划文件：`{funding_info['file']}`")
+        if funding_changes:
+            lines.append("- 口径：主表计划列与副表黄色区（必须支付表）以资金计划为准；副表其余月份列回归主表同月计划镜像（消除上月底稿遗留占位数）。")
+            lines.append("")
+            for region, items in funding_changes.items():
+                if not items:
+                    continue
+                lines.append(f"**{region}（{len(items)} 项变更）**")
+                lines.append("")
+                if region == "主表":
+                    lines.append("| 账簿·项目 | 原值（万元） | 资金计划值（万元） |")
+                    lines.append("|---|---:|---:|")
+                    for item in items:
+                        old_v = item.get("原值(万元)")
+                        old_txt = f"{old_v:.2f}" if isinstance(old_v, (int, float)) else str(old_v)
+                        lines.append(f"| {item['项目']} | {old_txt} | {item['新值(万元)']:.2f} |")
+                else:
+                    lines.append("| 项目 | 月份 | 原值（万元） | 新值（万元） |")
+                    lines.append("|---|---|---:|---:|")
+                    for item in items:
+                        old_v = item.get("原值(万元)")
+                        old_txt = f"{old_v:.2f}" if isinstance(old_v, (int, float)) else str(old_v)
+                        lines.append(f"| {item['项目']} | {item['月份']} | {old_txt} | {item['新值(万元)']:.2f} |")
+                lines.append("")
+        else:
+            lines.append("- 资金计划未找到对应月份或数值与现值一致，未做变更。")
+        lines.append("")
     if roll_forward_summary is not None:
         lines.append("## 计划列滚动填充（同月映射：上月模板N月列 -> 本月模板N月列）")
         lines.append("")
@@ -2442,6 +2971,30 @@ def write_markdown_report(
         lines.append("")
         lines.append(f"- M03 文件：`{m03_reconcile.get('m03_file', '')}`")
         lines.append("")
+        # 分项桥接（断根改造 2026-10-02）：M03 净增加额 = 经营流入 + 经营流出 + 非经营净额，
+        # 工具同口径拆分（非排除收支=经营，排除净额=非经营），四行差异应全为 0
+        bridge = m03_reconcile.get("bridge") or []
+        if bridge:
+            lines.append("**分项桥接（口径：M03 净增加额 = 经营流入 + 经营流出 + 非经营净额）**")
+            lines.append("")
+            lines.append("| 对账项 | 工具（元） | M03（元） | 差异（元） |")
+            lines.append("|---|---:|---:|---:|")
+            bridge_ok = True
+            for row in bridge:
+                m03_val, tool_val, diff = row.get("m03"), row.get("tool"), row.get("diff")
+                if m03_val is None or tool_val is None:
+                    lines.append(f"| {row['item']} | {tool_val:,.2f} | - | - |" if tool_val is not None else f"| {row['item']} | - | - | - |")
+                    continue
+                flag = "" if abs(diff) <= 20000 else " ⚠>2万"
+                if abs(diff) > 0.01:
+                    bridge_ok = False
+                lines.append(f"| {row['item']} | {tool_val:,.2f} | {m03_val:,.2f} | {diff:,.2f}{flag} |")
+            lines.append("")
+            if bridge_ok:
+                lines.append("> ✅ 分项桥接全部对平：工具经营流入/流出/非经营净额与 M03 分项一致（剩余差异为模板行归属口径，不影响小计）。")
+            else:
+                lines.append("> ⚠ 分项桥接存在差异（>2万行已标红），请按差异项核对分类规则或补齐附件（其他货币资金账/全账簿凭证列表）。")
+            lines.append("")
         lines.append("| 对账项 | 模板/工具 | M03 | 差异 |")
         lines.append("|---|---:|---:|---:|")
         template_rev = m03_reconcile.get("template_revenue")
@@ -2571,7 +3124,7 @@ def write_markdown_report(
     else:
         lines.append("- 默认使用账簿关键字自动判断甲方/乙方。命中甲方关键字的收入写入甲方两行，命中乙方关键字或未命中的收入写入乙方收入区。")
         lines.append("- 甲方收入只有两行，因此租金、综合管理费、固定点位、联营等收入统一归到 `甲方（业主方）|租金及物业`；燃气、利息、保证金等归到 `甲方（业主方）|其他业务收入`。")
-    lines.append("- 摘要或对方科目中包含 `内部单位`、`资金划拨` 的流水默认排除；退款类款项会继续按费用口径分类，不再一刀切排除。")
+    lines.append("- 摘要或对方科目中包含 `内部单位`、`资金划拨` 的流水默认排除（集中支付的 `应付账款_内部单位` 费用付款除外，2026-10-02 M03 分项对账实证）；此前已计收入的 `误打款/待确认款项退回` 冲减本期收入（负收入），与 M03 口径一致。")
     lines.append("- `定制锦旗` 默认归入 `企划费用`；`信息系统成本`、`银行/刷卡/POS 手续费`、`预收租金/综合管理费退款`、`未知款项退回` 默认归入 `其他业务支出`。")
     lines.append("- 涉及 `燃气/供用气` 的费用默认归入 `公共事业费`；`绿化养护`、`排水许可`、`物业服务费`、`城投物业` 相关费用默认归入 `物业成本`。")
     lines.append("- `茶马` 项目中的 `消防/监控/供电/强电/喷淋` 类改造支出优先归入 `工程改造支出`；`园城` 项目无工程改造基金，类似支出优先归入 `工程成本`。")
