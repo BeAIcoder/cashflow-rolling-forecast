@@ -54,7 +54,8 @@ def build(src_path: Path, dst_path: Path) -> None:
     ws = wb[MAIN_SHEET]
 
     # 1) 暂存列28-35（AB-AI）的公式/值，随后清空，避免 insert_cols 移动半截公式
-    stash: list[tuple[int, int, str]] = []
+    #    值按原类型暂存（不 str() 化），避免数字/日期落格变文本被 SUM 静默丢弃
+    stash: list[tuple[int, int, object]] = []
     for row in range(1, ws.max_row + 1):
         for col in range(INSERT_AT, 36):
             cell = ws.cell(row=row, column=col)
@@ -63,7 +64,7 @@ def build(src_path: Path, dst_path: Path) -> None:
                 cell.value = None
             elif cell.value is not None and not (row == 3 and col == INSERT_AT):
                 # ROW3 的"26.9月-27.2月"标题留在插入点，insert 后由合并域接管
-                stash.append((row, col, str(cell.value)))
+                stash.append((row, col, cell.value))
                 cell.value = None
 
     # 1b) 记录并拆除全部合并域（insert_cols 对 merged ranges 的位移行为不可依赖，
@@ -82,10 +83,13 @@ def build(src_path: Path, dst_path: Path) -> None:
         new_max = max_col + INSERT_N if max_col >= SHIFT_MIN else max_col
         ws.merge_cells(start_row=min_row, start_column=new_min, end_row=max_row, end_column=new_max)
 
-    # 3) 写回公式/值（列号 +3，公式引用 +3）
+    # 3) 写回公式/值（列号 +3，公式引用 +3；非公式值按原类型写回）
     for row, col, value in stash:
         target = ws.cell(row=row, column=col + INSERT_N)
-        target.value = shift_formula(value) if value.startswith("=") else value
+        if isinstance(value, str) and value.startswith("="):
+            target.value = shift_formula(value)
+        else:
+            target.value = value
 
     # 4) 重建当月组标题结构
     #    9月组: 列28=9月计划 列29=9月实际 列30=9月末应收（8月组同构: Y/Z=8月计划/实际 AA=8月末）

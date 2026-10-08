@@ -800,8 +800,10 @@ def run_autofill(config: RunConfig) -> RunResult:
     # 副表未覆盖月份回归主表同月计划镜像，消除上月底稿遗留占位数
     funding_changes: dict[str, list[dict]] = {}
     funding_plan_month = config.actual_month + 1 if config.actual_month < 12 else 1
+    funding_plan_found = False  # 目标月计划是否解析成功；未解析=刷新未发生，门禁须如实降级
     if config.use_funding_plan and source_files.funding_plan_file:
         funding_plan = read_funding_plan(source_files.funding_plan_file, funding_plan_month)
+        funding_plan_found = bool(funding_plan)
         if funding_plan:
             wb_out = load_workbook(workbook_output)
             ws_out = select_prediction_sheet(wb_out)
@@ -901,6 +903,14 @@ def run_autofill(config: RunConfig) -> RunResult:
         completeness["当期资金计划"] = "未提供：主表计划列与副表保持滚动值，未按资金计划刷新"
     elif not config.use_funding_plan:
         completeness["当期资金计划"] = "已提供但刷新被关闭（--no-funding-plan），主表计划列与副表保持滚动值"
+    elif not funding_plan_found:
+        completeness["当期资金计划"] = (
+            f"不完整：文件存在但无法解析出 {funding_plan_month} 月计划"
+            "（文件打不开/格式不符或未找到目标月 sheet），刷新未执行，"
+            "主表计划列与副表保持滚动值；请核对资金计划文件是否为当期且可正常打开"
+        )
+    elif not funding_changes:
+        completeness["当期资金计划"] = f"已提供（{funding_plan_month}月计划与现值一致，未做变更）"
     else:
         completeness["当期资金计划"] = f"已提供（{funding_plan_month}月计划刷新主表与副表黄色区）"
     if source_files.other_funds_file is None:
@@ -1240,8 +1250,9 @@ def read_funding_plan(path: Path | None, target_month: int) -> dict[str, float]:
     import re as _re
 
     target_sheet = None
-    wb = load_workbook(path, data_only=True, read_only=True)
+    wb = None
     try:
+        wb = load_workbook(path, data_only=True, read_only=True)
         for sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
             title_text = ""
@@ -1263,7 +1274,12 @@ def read_funding_plan(path: Path | None, target_month: int) -> dict[str, float]:
                 target_sheet = ws
                 break
     except Exception:
-        wb.close()
+        # 打不开（非 xlsx 格式如 .xls、文件损坏）与解析失败统一降级为空计划，
+        # 由数据完整性门禁如实提示，不得让整个填报中断
+        if wb is not None:
+            wb.close()
+        return {}
+    if wb is None:
         return {}
     if target_sheet is None:
         wb.close()
@@ -1541,10 +1557,11 @@ def read_voucher_book_names(path: Path | None) -> list[str]:
     if path is None or not path.exists():
         return names
     try:
-        for sheet_name in pd.ExcelFile(path).sheet_names:
-            name = _voucher_sheet_book_name(path, sheet_name)
-            if name and name not in names:
-                names.append(name)
+        with pd.ExcelFile(path) as xls:
+            for sheet_name in xls.sheet_names:
+                name = _voucher_sheet_book_name(path, sheet_name)
+                if name and name not in names:
+                    names.append(name)
     except Exception:
         pass
     return names
