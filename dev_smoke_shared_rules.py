@@ -77,6 +77,10 @@ CASES = [
      ("乙方（云泰方）|其他业务收入", "一级规则"), "same"),
     ("PRIMARY-甲方split口径", "income", "收到（商户A）租金", "", OWNER_LEDGER, "split_by_ledger",
      ("甲方（业主方）|租金及物业", "一级规则"), "same"),
+    # 2026-10-02 口径变更：误打款/待确认款项退还(退回)已并入 PRIMARY 收入规则首组，
+    # 共享层"未知款项退回"在其余场景仍生效；本用例改为验证 PRIMARY 先行接管（开关无关）
+    ("PRIMARY-误打款退还(收入冲回)", "income", "收到误打款退还款", "", OPERATOR_LEDGER, "whole_lease_operator",
+     ("乙方（云泰方）|其他业务收入", "一级规则"), "same"),
     # ---- PRIMARY 费用分支 ----
     ("PRIMARY-工资", "expense", "发放2026年5月工资", "", OPERATOR_LEDGER, "whole_lease_operator",
      ("人工成本", "一级规则"), "same"),
@@ -89,8 +93,6 @@ CASES = [
     ("PRIMARY-工会经费优先于共享", "expense", "缴纳工会经费", "", OPERATOR_LEDGER, "whole_lease_operator",
      ("人工成本", "一级规则"), "same"),
     # ---- JSON tier 命中（OFF 时为未分类或落入其他口径）----
-    ("JSON-未知款项退回(收入)", "income", "收到误打款退还款", "", OPERATOR_LEDGER, "whole_lease_operator",
-     ("乙方（云泰方）|其他业务收入", "共享规则: 未知款项退回"), (None, None)),
     ("JSON-信息系统成本-宽带", "expense", "支付电信宽带费", "应付账款-电信公司", OPERATOR_LEDGER, "whole_lease_operator",
      ("其他业务支出", "共享规则: 信息系统成本"), (None, None)),
     ("JSON-POS大小写不敏感", "expense", "POS机流量卡费", "", OPERATOR_LEDGER, "whole_lease_operator",
