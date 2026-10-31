@@ -69,6 +69,7 @@ from cashflow_file_discovery import (  # noqa: F401
     find_first_file_from_dirs,
     find_preferred_template_in_source,
     find_prev_template,
+    resolve_bank_ledger_fallback,
     resolve_optional_file,
     resolve_template_file,
 )
@@ -130,7 +131,9 @@ PRIMARY_RULES = [
     {
         "kind": "income",
         "category_name": "委托管理费收入",
-        "include_any": ["委托管理费"],
+        # 委托管理费/委托管理收入（2026-10-28：曲靖项目第二季度委托管理收入 72 万，
+        # 此前仅认"委托管理费"认不出"委托管理收入"，会漏分类）→ 乙方管理费收入行
+        "include_any": ["委托管理费", "委托管理收入"],
     },
     {
         "kind": "income",
@@ -410,6 +413,7 @@ EXPENSE_CSV_ROW_MAP = {
     "保证金支出": "保证金支出",
     "工程改造支出": "工程改造支出",
     "业主租金支出": "租金支出",
+    "租金支出": "租金支出",
 }
 
 OPERATOR_INCOME_ROW_MAP = {
@@ -527,7 +531,7 @@ SHARED_TO_V1_CATEGORY_MAP: dict[str, dict[str, str]] = {
 class SourceFiles:
     bank_file: Path
     template_file: Path
-    rules_file: Path
+    rules_file: Path | None
     voucher_file: Path | None = None
     fssc_file: Path | None = None
     prev_template_file: Path | None = None
@@ -719,6 +723,19 @@ def run_autofill(config: RunConfig) -> RunResult:
         validate_template_file(source_files.prev_template_file)
     else:
         print("未发现上月模板，跳过计划列滚动填充")
+        excluded_named = [
+            path.name
+            for path in sorted(config.source_dir.glob("*.xlsx"))
+            if "现金流量" in path.name
+            and "滚动预测" in path.name
+            and any(marker in path.name for marker in TOOL_OUTPUT_MARKERS)
+        ]
+        if excluded_named:
+            print(
+                "提示: 源目录有滚动预测文件但名字含工具输出标记，不会作为上月模板: "
+                + "、".join(excluded_named)
+                + "。请把上月上报版改名为含'上报版'的文件名，或用 --prev-template 手动指定。"
+            )
 
     validate_template_file(source_files.template_file)
     # 合并读取银行存款 + 其他货币资金(1012)辅助账（8月SPEC口径：1002 + 1012）
@@ -995,9 +1012,18 @@ def discover_source_files(
     other_funds_file: Path | None = None,
     funding_plan_file: Path | None = None,
 ) -> SourceFiles:
-    bank_path = resolve_optional_file(bank_file, source_dir, ["银行存款辅助明细账"], [".xlsx", ".xls"])
+    try:
+        bank_path = resolve_optional_file(bank_file, source_dir, ["银行存款辅助明细账"], [".xlsx", ".xls"])
+    except FileNotFoundError:
+        # 导出名每月变（带连字符/缺"银行存款"），严格关键字落空时走容错兜底
+        bank_path = resolve_bank_ledger_fallback(source_dir)
     template_path = resolve_template_file(template_file, base_dir, source_dir)
-    rules_path = resolve_optional_file(rules_file, base_dir, ["分类规则"], [".csv"])
+    try:
+        rules_path = resolve_optional_file(rules_file, base_dir, ["分类规则"], [".csv"])
+    except FileNotFoundError:
+        # 分类规则可选（2026-10-29）：无 CSV 时回退内置一级规则+共享规则库，
+        # 规则基准见根目录《费用分类与抵消规则.md》
+        rules_path = None
     voucher_path = find_first_file(source_dir, ["凭证列表"], [".xlsx", ".xls"])
     fssc_path = find_first_file(source_dir, ["fssc"], [".xlsx", ".xls"])
     # M03 现金流量表：对账基准（经营流入/净增加额），可选
@@ -1711,7 +1737,13 @@ def filter_ledgers(df: pd.DataFrame, includes: list[str], excludes: list[str]) -
     return result
 
 
-def load_rule_table(path: Path) -> pd.DataFrame:
+def load_rule_table(path: Path | None) -> pd.DataFrame:
+    if path is None:
+        # 分类规则可选：未提供 CSV 时返回空表，仅走内置一级规则+共享规则库
+        return pd.DataFrame(
+            columns=["id", "category_code", "category_name", "category_type",
+                     "rule_type", "rule_value", "priority", "is_active"]
+        )
     rules = pd.read_csv(path)
     rules = rules[rules["is_active"] == 1].copy()
     rules = rules.sort_values(["category_type", "priority", "id"]).reset_index(drop=True)
@@ -1766,6 +1798,21 @@ INCOME_REFUND_KEYWORDS = [
     "未知款项退回",
 ]
 
+# 退还类兜底模式（2026-10-28 M03 分项对账实证）：摘要同时含"退还/退回"与此前已收
+# 收入性质词（预缴租金/综管费/租金等）的银行流出——如"退还融城园城A1A商户贵州茅台
+# 预缴租金及综管费"20,950.73，M03 以负数冲减本期经营流入而非计支出。
+# 注意不含保证金/押金：保证金是往来科目，退还时 M03 计"支付其他与经营活动有关的现金"
+# （流出），同月实证 47,000+2,466.80 两笔保证金退还计流出才能与 M03 对平，翻成负收入
+# 反而错位。即：只翻"收入类退还"，不翻"往来类退还"。
+INCOME_REFUND_REFUND_WORDS = ["退还", "退回"]
+INCOME_REFUND_TARGET_WORDS = [
+    "预缴",
+    "预收",
+    "综管费",
+    "综合管理费",
+    "租金",
+]
+
 
 def is_income_refund_row(row: pd.Series) -> bool:
     """银行流出中属于"此前已计收入的款项退回"的行。
@@ -1776,7 +1823,11 @@ def is_income_refund_row(row: pd.Series) -> bool:
     if str(row.get("kind")) != "expense":
         return False
     text = str(row.get("摘要", ""))
-    return any(keyword in text for keyword in INCOME_REFUND_KEYWORDS)
+    if any(keyword in text for keyword in INCOME_REFUND_KEYWORDS):
+        return True
+    return any(word in text for word in INCOME_REFUND_REFUND_WORDS) and any(
+        word in text for word in INCOME_REFUND_TARGET_WORDS
+    )
 
 
 def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConfig) -> pd.DataFrame:
@@ -2061,6 +2112,15 @@ def should_exclude_transaction(text: str, counterpart_account: str = "") -> bool
     # 131,471.33，M03 计入"购买商品接受劳务支付的现金"），按内部往来排除会漏计
     # 真实经营流出。仅当摘要呈资金划拨/调拨特征时仍按划拨排除。
     if "应付账款_内部单位" in counterpart_account:
+        if not any(keyword in text for keyword in ("资金划拨", "划拨", "调拨")):
+            return False
+    # 应收账款_内部单位 不排除（2026-10-28 M03 分项对账实证）：曲靖项目第二季度
+    # 委托管理收入 72 万，对方科目挂"应收账款_内部单位_应收服务费"，M03 计入
+    # "经营活动现金流入小计"，属真实经营收入；按内部往来排除会漏计真实经营流入
+    # （与 应付账款_内部单位、租赁付款额 两处 carve-out 同一口径：科目名带"内部单位"
+    # 不代表现金流是内部往来，以 M03 分项归属为准）。仅当摘要呈资金划拨/调拨特征时
+    # 仍按划拨排除。
+    if "应收账款_内部单位" in counterpart_account:
         if not any(keyword in text for keyword in ("资金划拨", "划拨", "调拨")):
             return False
     # 租赁付款额 不排除（2026-10-02 M03 分项对账实证）：整租租金预付款 150 万进 M03
@@ -2782,7 +2842,8 @@ def write_audit_workbook(
         {"项目": "凭证辅助核验", "说明": str(source_files.voucher_file) if source_files.voucher_file else "未提供，不阻塞回填"},
         {"项目": "FSSC辅助核验", "说明": str(source_files.fssc_file) if source_files.fssc_file else "未提供，不阻塞回填"},
         {"项目": "正式回填底稿", "说明": str(source_files.template_file)},
-        {"项目": "分类规则", "说明": str(source_files.rules_file)},
+        {"项目": "分类规则", "说明": str(source_files.rules_file) if source_files.rules_file
+         else "未提供（内置一级规则 + 共享规则库，基准见 费用分类与抵消规则.md）"},
         {"项目": "回填列", "说明": actual_column_name},
         {"项目": "收入口径", "说明": INCOME_POLICY_LABELS.get(income_policy, income_policy)},
     ]
@@ -2903,7 +2964,10 @@ def write_markdown_report(
     lines.append("")
     lines.append(f"- 银行存款辅助明细账：`{source_files.bank_file}`")
     lines.append(f"- 现金流模板：`{source_files.template_file}`")
-    lines.append(f"- 分类规则：`{source_files.rules_file}`")
+    if source_files.rules_file:
+        lines.append(f"- 分类规则：`{source_files.rules_file}`")
+    else:
+        lines.append("- 分类规则：未提供 CSV，使用内置一级规则 + 共享规则库（规则基准见 `费用分类与抵消规则.md`）")
     if shared_rules_enabled:
         lines.append("- 共享规则库：`rules_shared/classification_rules.json（已接入，位于一级规则与CSV规则之间）`")
     if source_files.voucher_file:
@@ -3141,11 +3205,18 @@ def write_markdown_report(
     else:
         lines.append("- 默认使用账簿关键字自动判断甲方/乙方。命中甲方关键字的收入写入甲方两行，命中乙方关键字或未命中的收入写入乙方收入区。")
         lines.append("- 甲方收入只有两行，因此租金、综合管理费、固定点位、联营等收入统一归到 `甲方（业主方）|租金及物业`；燃气、利息、保证金等归到 `甲方（业主方）|其他业务收入`。")
-    lines.append("- 摘要或对方科目中包含 `内部单位`、`资金划拨` 的流水默认排除（集中支付的 `应付账款_内部单位` 费用付款除外，2026-10-02 M03 分项对账实证）；此前已计收入的 `误打款/待确认款项退回` 冲减本期收入（负收入），与 M03 口径一致。")
+    lines.append(
+        "- 摘要或对方科目中包含 `内部单位`、`资金划拨` 的流水默认排除（集中支付的 `应付账款_内部单位` 费用付款、"
+        "`应收账款_内部单位` 的经营性收款除外——2026-10-02/2026-10-28 两次 M03 分项对账实证："
+        "科目名带'内部单位'不代表现金流是内部往来，以 M03 分项归属为准，仅摘要呈划拨/调拨特征时才按划拨排除）；"
+        "此前已计收入的 `误打款/待确认款项/未知款项退回` 及 `退还/退回+预缴租金/综管费/租金` 类流水"
+        "冲减本期收入（负收入），与 M03 口径一致；保证金/押金类退还保持支出（M03 计'支付其他与经营活动有关的现金'）。"
+    )
     lines.append("- `定制锦旗` 默认归入 `企划费用`；`信息系统成本`、`银行/刷卡/POS 手续费`、`预收租金/综合管理费退款`、`未知款项退回` 默认归入 `其他业务支出`。")
     lines.append("- 涉及 `燃气/供用气` 的费用默认归入 `公共事业费`；`绿化养护`、`排水许可`、`物业服务费`、`城投物业` 相关费用默认归入 `物业成本`。")
     lines.append("- `茶马` 项目中的 `消防/监控/供电/强电/喷淋` 类改造支出优先归入 `工程改造支出`；`园城` 项目无工程改造基金，类似支出优先归入 `工程成本`。")
-    lines.append("- 规则优先级为：**一级业务规则 > CSV 分类规则 > 进入未分类/排除**。")
+    lines.append("- 规则优先级为：**一级业务规则 > 共享规则库 > CSV 分类规则 > 进入未分类/排除**。")
+    lines.append("- 规则全文（含抵消/清理规则与 M03 实证记录）见项目根目录 `费用分类与抵消规则.md`，由 `生成规则文档.py` 从当前代码自动生成；改规则后重跑该脚本同步文档。")
 
     report_path.write_text("\n".join(lines), encoding="utf-8")
 

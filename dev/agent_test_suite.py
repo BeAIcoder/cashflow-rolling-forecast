@@ -8,6 +8,7 @@ import json
 import sys
 import traceback
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Callable
 
 
@@ -303,7 +304,7 @@ def main():
 
     # 保存报告到文件
     report_path = f"agent_test_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-    with open(report_path, 'w', encoding='utf-8') as f:
+    with Path(report_path).open('w', encoding='utf-8') as f:
         json.dump({
             "summary": suite.summary,
             "results": [r.to_dict() for r in suite.results]

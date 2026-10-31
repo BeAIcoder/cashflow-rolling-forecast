@@ -33,7 +33,7 @@
 ## 3. 命令行参数
 
 ```
-cashflow_cli_app.exe [选项]
+python cashflow_autofill.py [选项]
 
 --base-dir BASE_DIR          项目根目录（默认 exe/脚本所在目录）
 --source-dir SOURCE_DIR      数据源目录

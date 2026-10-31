@@ -24,3 +24,6 @@ cashflow_cache.db
 
 # local commit tooling (2026-10-02, not tracked)
 .zcode_tooling/
+
+# GUI 界面本地记忆（目录/参数，每台机器不同，2026-10-28）
+.gui_config.json

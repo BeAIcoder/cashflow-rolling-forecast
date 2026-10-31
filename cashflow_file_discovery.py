@@ -119,6 +119,43 @@ def find_prev_template(source_dir: Path, current_template: Path) -> Path | None:
     return None
 
 
+def resolve_bank_ledger_fallback(source_dir: Path) -> Path:
+    """银行辅助明细账的容错发现（2026-10-28）。
+
+    背景：导出文件名每月变，严格子串"银行存款辅助明细账"常匹配不到——
+    "2026.9银行存款-辅助明细账"带连字符、"2026.10.25辅助明细账"缺"银行存款"。
+    两级兜底：
+    1) 归一化文件名（去连字符/空格/下划线）后含"银行存款辅助明细账"；
+    2) 文件名含"辅助明细账"且不含"其他货币资金"、非工具输出、非锁文件。
+    都落空则抛 FileNotFoundError。
+    """
+    candidates: list[Path] = []
+    for path in source_dir.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in {".xlsx", ".xls"}:
+            continue
+        if _is_excel_lock_file(path) or _is_tool_output_file(path):
+            continue
+        candidates.append(path)
+
+    def normalized(name: str) -> str:
+        return name.replace("-", "").replace(" ", "").replace("_", "")
+
+    for path in candidates:
+        if "银行存款辅助明细账" in normalized(path.name):
+            return path.resolve()
+
+    others = [
+        path
+        for path in candidates
+        if "辅助明细账" in normalized(path.name) and "其他货币资金" not in path.name
+    ]
+    if others:
+        others.sort(key=lambda item: (len(item.name), item.name))
+        return others[0].resolve()
+
+    raise FileNotFoundError(f"未找到银行辅助明细账（严格关键字与容错兜底均未命中）: {source_dir}")
+
+
 def resolve_optional_file(
     explicit_file: Path | None,
     default_dir: Path | None,

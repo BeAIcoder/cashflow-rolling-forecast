@@ -10,6 +10,9 @@
    - 再接入共享规则 tier（rules_shared/classification_rules.json）重跑，
      逐行 diff，输出差异报告到 output/AB对拍_共享规则接线_<时间戳>.md。
 
+基线带输入指纹（数据文件清单+行数）：数据文件增删/换期后先 --dump-baseline 重建，
+否则脚本以"输入不一致"退出而非误报引擎回归。
+
 classify_single_row 是纯函数，对拍不跑完整填报、不写任何业务文件（只读数据源）。
 
 用法：
@@ -80,6 +83,15 @@ def load_real_transactions(folders: list[Path] | None = None) -> pd.DataFrame:
         )
     )
     return df
+
+
+def input_fingerprint(df: pd.DataFrame, folders: list[Path]) -> dict:
+    """输入样本指纹：基线只对同一批输入可比，数据文件增删/换期时给出明确提示而非伪回归。"""
+    files: list[str] = []
+    for folder in folders:
+        for pattern in ("*银行存款辅助明细账*.xlsx", "*其他货币资金辅助明细账*.xlsx", "*凭证列表*.xlsx"):
+            files.extend(str(p.relative_to(BASE_DIR)) for p in sorted(folder.glob(pattern)))
+    return {"input_files": files, "rows": int(len(df)), "key": f"{len(files)}|{len(df)}"}
 
 
 def classify_all(df: pd.DataFrame, rules: pd.DataFrame, shared_rules: list[dict] | None) -> list[dict]:
@@ -224,7 +236,11 @@ def main() -> int:
     off_records = classify_all(transactions, rules, shared_rules=None)
 
     if args.dump_baseline:
-        BASELINE_PATH.write_text(json.dumps(off_records, ensure_ascii=False, indent=1), encoding="utf-8")
+        payload = {
+            "_meta": input_fingerprint(transactions, base_folders),
+            "records": off_records,
+        }
+        BASELINE_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"基线已转储: {BASELINE_PATH}（{len(off_records)} 行）")
         return 0
 
@@ -232,7 +248,19 @@ def main() -> int:
     if not BASELINE_PATH.exists():
         print(f"缺少基线文件 {BASELINE_PATH}，请先（在引擎改动前）运行 --dump-baseline", file=sys.stderr)
         return 2
-    baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    raw_baseline = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+    if isinstance(raw_baseline, dict) and "records" in raw_baseline:
+        baseline_meta = raw_baseline.get("_meta") or {}
+        baseline = raw_baseline["records"]
+    else:  # 旧版扁平列表基线：无指纹，直接比对
+        baseline_meta = {}
+        baseline = raw_baseline
+    fingerprint = input_fingerprint(transactions, base_folders)
+    if baseline_meta and baseline_meta.get("key") != fingerprint["key"]:
+        print("输入样本与基线不一致（数据文件或行数变化），先运行 --dump-baseline 重建基线：", file=sys.stderr)
+        print(f"  基线: 文件{len(baseline_meta.get('input_files', []))}个, {baseline_meta.get('rows')}行", file=sys.stderr)
+        print(f"  当前: 文件{len(fingerprint['input_files'])}个, {fingerprint['rows']}行", file=sys.stderr)
+        return 2
     problems = compare(off_records, baseline, "基线")
     if problems:
         print(f"回归失败：开关关闭路径与基线存在 {len(problems)} 处不一致！", file=sys.stderr)

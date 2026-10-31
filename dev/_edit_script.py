@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 
 filepath = r"D:\Documents\AICode\现金流滚动预测表自动化填报\V1\cashflow_autofill.py"
 
@@ -87,7 +88,7 @@ else:
         print(f"Found '发现上月模板' at index {idx}")
         print(repr(content[idx-100:idx+300]))
 
-with open(filepath, "w", encoding="utf-8", newline="") as f:
+with Path(filepath).open("w", encoding="utf-8", newline="") as f:
     f.write(content)
 
 print("Done!")
