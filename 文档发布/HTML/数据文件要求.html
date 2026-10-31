@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>数据文件要求</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  font-size: 14px; line-height: 1.75; color: #1f2937; background: #fff;
+  margin: 0 auto; padding: 32px 40px 64px; max-width: 900px;
+}
+h1 { font-size: 26px; color: #0f172a; border-bottom: 3px solid #2563eb; padding-bottom: 10px; margin: 0 0 20px; }
+h2 { font-size: 20px; color: #1e3a8a; border-bottom: 1px solid #bfdbfe; padding-bottom: 6px; margin: 34px 0 14px; page-break-after: avoid; }
+h3 { font-size: 16.5px; color: #1e40af; margin: 24px 0 10px; page-break-after: avoid; }
+h4 { font-size: 15px; color: #334155; margin: 18px 0 8px; }
+p { margin: 8px 0; }
+a { color: #2563eb; text-decoration: none; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; page-break-inside: avoid; }
+th { background: #eff6ff; color: #1e3a8a; font-weight: 600; }
+th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; vertical-align: top; }
+tbody tr:nth-child(even) { background: #f8fafc; }
+code { font-family: "Consolas", "Courier New", monospace; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 1px 5px; font-size: 0.92em; color: #be185d; }
+pre { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px; overflow-x: auto; page-break-inside: avoid; }
+pre code { background: none; border: none; color: inherit; padding: 0; }
+blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid #f59e0b; background: #fffbeb; color: #78350f; }
+blockquote p { margin: 4px 0; }
+hr { border: none; border-top: 1px solid #e2e8f0; margin: 28px 0; }
+ul, ol { padding-left: 26px; }
+li { margin: 3px 0; }
+.doc-meta { color: #64748b; font-size: 12.5px; margin-bottom: 18px; }
+.doc-meta strong { color: #334155; }
+@page { size: A4; margin: 16mm 14mm 18mm; }
+@media print {
+  body { max-width: none; padding: 0; font-size: 12px; }
+  h1 { font-size: 21px; } h2 { font-size: 17px; } h3 { font-size: 14.5px; }
+  table { font-size: 11px; }
+  pre { background: #f8fafc; color: #0f172a; border: 1px solid #e2e8f0; }
+  a { color: #1f2937; }
+}
+</style>
+</head>
+<body>
+<div class="doc-meta"><strong>数据文件要求</strong> ｜ 现金流滚动预测表自动填报 V1 · 输入输出文件规范 ｜ 生成时间：2026-10-29 00:12</div>
+<h1>数据文件要求</h1>
+<blockquote>
+<p>现金流滚动预测表自动填报工具（V1）| 本文档说明所有输入/输出文件的命名、格式、字段与校验规则</p>
+</blockquote>
+<hr />
+<h2>一、输入文件总览</h2>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th style="text-align: center;">必选</th>
+<th>来源</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>银行存款辅助明细账</td>
+<td style="text-align: center;">✅</td>
+<td>BIP/账务系统导出</td>
+<td>银行流水数据来源（分类取数）</td>
+</tr>
+<tr>
+<td>其他货币资金(1012)辅助明细账</td>
+<td style="text-align: center;">✅(推荐)</td>
+<td>BIP 导出</td>
+<td>POS 商户收款/手续费（与银行存款账合并取数）</td>
+</tr>
+<tr>
+<td>现金流量滚动预测模板</td>
+<td style="text-align: center;">✅</td>
+<td>财务部上月编制</td>
+<td>填报目标（回填"X月实际"列）</td>
+</tr>
+<tr>
+<td>上月上报版模板</td>
+<td style="text-align: center;">⭕ 自动识别</td>
+<td>上月版本</td>
+<td>计划列滚动填充 + 差异基准</td>
+</tr>
+<tr>
+<td>凭证列表</td>
+<td style="text-align: center;">⭕</td>
+<td>BIP 导出</td>
+<td>辅助分类核验</td>
+</tr>
+<tr>
+<td>分类规则列表</td>
+<td style="text-align: center;">⭕ 可选（2026-10-29 起）</td>
+<td>自定义 CSV</td>
+<td>覆盖内置分类规则；未提供时自动用内置一级规则+共享规则库，不再报错</td>
+</tr>
+<tr>
+<td>当期资金计划</td>
+<td style="text-align: center;">⭕(推荐, 2026-10-02 起)</td>
+<td>财务部</td>
+<td>刷新当期月主表计划列与副表黄色区</td>
+</tr>
+<tr>
+<td>M03 现金流量表</td>
+<td style="text-align: center;">⭕(推荐)</td>
+<td>BIP 导出</td>
+<td><strong>对账基准</strong>（经营流入/净增加额，报告自动比对）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>文件自动识别位置：数据源目录（默认 <code>&lt;base-dir&gt;/数据源</code>），按文件名关键词匹配，不需要精确命名。
+双账口径：辅助明细账 = 银行存款1002 + 其他货币资金1012（8月SPEC确认），两份都放才能完整取数。
+<strong>分类规则不在数据源目录</strong>：统一用项目根目录 <code>分类规则列表.csv</code>（唯一权威版），
+规则全文见根目录 <code>费用分类与抵消规则.md</code>；CSV 缺失时自动回退内置规则（可选项）。</p>
+</blockquote>
+<h2>二、数据源目录约定（2026-08-28 建立，2026-10-28 补充）</h2>
+<p>按期数建子目录，当期模板与上月上报版模板放<strong>同一子目录</strong>（旧布局仍兼容）：</p>
+<pre><code>数据源/
+└── 26.11/                                           ← 按期数建子目录
+    ├── *辅助明细账*.xlsx                             ← 必选（银行流水；导出名每月变，
+    │                                                   缺&quot;银行存款&quot;也能自动识别）
+    ├── *其他货币资金*辅助明细账*.xlsx                ← 推荐（POS商户收款/手续费）
+    ├── 2026年11月-2027年4月现金流量滚动预测模板.xlsx  ← 必选（当期目标模板）
+    ├── 云南云泰2026年10月…_上报版.xlsx               ← 必选（上月上报版，滚动填充来源；
+    │                                                   文件名不能含&quot;已填报&quot;）
+    ├── 凭证列表_*.xlsx                               ← 推荐（分类核验）
+    ├── …M03_现金流量表.xlsx                          ← 推荐（M03对账基准）
+    └── *资金计划*.xlsx                               ← 推荐（刷新当期月计划列）
+</code></pre>
+<blockquote>
+<ul>
+<li>上月模板文件名带"上报版/上月/提交/用来比对"任一标记即可自动识别；<strong>不能含"已填报"</strong>
+  （会被当工具输出排除；未识别到时日志会点名被排除的文件并提示改名或用 <code>--prev-template</code> 指定）</li>
+<li>当期模板 = 目录内<strong>不带</strong>上述标记的滚动预测模板（取最新），防止把上月上报版当成本期模板</li>
+<li>其他货币资金账 = 文件名含"其他货币资金"；M03 = 文件名含"M03"或"现金流量表"；
+  资金计划 = 文件名含"资金计划"</li>
+<li>银行辅助明细账导出名每月变（带连字符/缺"银行存款"）：严格关键字落空后自动走容错兜底</li>
+<li>自动识别一律排除 Excel 锁文件（<code>~$</code>开头）与工具输出（已填报/计算取数复核/填报报告）</li>
+<li>⚠️ 数据源目录内避免放置多份同类文件（如两份银行辅助账），自动识别可能取错文件</li>
+</ul>
+</blockquote>
+<h2>三、关键文件结构</h2>
+<h3>3.1 银行存款辅助明细账</h3>
+<table>
+<thead>
+<tr>
+<th>列</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>科目编码</td>
+<td>如 100201（银行存款）</td>
+</tr>
+<tr>
+<td>科目名称</td>
+<td>如"银行存款-建行"</td>
+</tr>
+<tr>
+<td>日期</td>
+<td>交易日期</td>
+</tr>
+<tr>
+<td>核算账簿</td>
+<td>如"茶马花街"（收入口径 split_by_ledger 时按此拆分）</td>
+</tr>
+<tr>
+<td>凭证号</td>
+<td>凭证编号</td>
+</tr>
+<tr>
+<td>摘要</td>
+<td>分类关键词来源</td>
+</tr>
+<tr>
+<td>计量单位 / 单价</td>
+<td>辅助信息</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>金额列按借贷方向（借方/贷方本币）区分收付，程序按业务语义归入现金流入/流出。</p>
+</blockquote>
+<h3>3.2 现金流量滚动预测模板（目标模板）</h3>
+<ul>
+<li>Sheet：<code>填表说明</code> + <code>{区间}滚动预测</code>（如"2026年4-9月滚动预测"）</li>
+<li>表头结构（第3-4行）：</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>行</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第3行</td>
+<td>月份分组（1月/2月/3月/26.4月-9月…）+ 应收未收分组</td>
+</tr>
+<tr>
+<td>第4行</td>
+<td>列名：<code>N月计划</code>、<code>N月实际</code>、<code>合计</code> 等</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>实际列名必须精确为 <code>N月实际</code></strong>（如 <code>3月实际</code>），计划列按 <code>N月计划</code> 正则识别</li>
+<li>行结构：甲方（业主方）/委管方分区，现金收支项目（租金及物业、其他业务收入、甲方收入合计…）</li>
+</ul>
+<h3>3.3 分类规则 CSV（可选）</h3>
+<ul>
+<li><strong>本层可选</strong>（2026-10-29 起）：不提供 CSV 时程序自动回退<strong>内置一级规则 + 共享规则库</strong>（默认项），不再报错</li>
+<li>提供时统一使用项目根目录 <code>分类规则列表.csv</code>（唯一权威版，2026-10-28 已合并各版独有规则）；
+  <strong>不要在数据源月份目录放副本</strong>（文件发现按文件名长度排序，多副本必然漂移）</li>
+<li>规则优先级：一级业务规则（代码内置）&gt; 共享规则库 <code>rules_shared/classification_rules.json</code><blockquote>
+<p>CSV 规则；<strong>规则基准文档为根目录 <code>费用分类与抵消规则.md</code></strong>（由 <code>生成规则文档.py</code> 从代码自动生成，
+  CSV 内容与其 §5 一致），改规则后重跑该脚本同步</p>
+</blockquote>
+</li>
+</ul>
+<h2>四、输出文件</h2>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>现金流量滚动预测_已填报_&lt;时间戳&gt;.xlsx</code></td>
+<td>最终填报结果（模板副本：实际列已填 + 计划列已滚动）</td>
+</tr>
+<tr>
+<td><code>现金流量滚动预测_计算取数复核_&lt;时间戳&gt;.xlsx</code></td>
+<td>每条银行流水的分类与取数明细，供复核</td>
+</tr>
+<tr>
+<td><code>现金流量滚动预测填报报告_&lt;时间戳&gt;.md</code></td>
+<td>汇总报告：分类统计、与上月基准差异、预警等级、待人工复核项</td>
+</tr>
+</tbody>
+</table>
+<p>输出目录默认 <code>&lt;base-dir&gt;/output</code>，每次运行生成新时间戳文件，不覆盖历史。</p>
+<h2>五、运行前校验</h2>
+<ol>
+<li>数据源目录存在且含银行辅助账 + 目标模板（GUI 界面逐项显示就绪状态）</li>
+<li>目标模板第4行存在 <code>N月实际</code> 列（N=要回填的月份）</li>
+<li>上月模板存在（否则计划列滚动无基准，差异分析跳过）</li>
+<li>银行辅助账期间覆盖目标月份</li>
+</ol>
+<h2>六、常见错误</h2>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>原因</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>提示"模板中未找到'202608月实际'列"</td>
+<td><code>--actual-month</code> 传了 YYYYMM 格式</td>
+<td>改传月份数字（如 8）</td>
+</tr>
+<tr>
+<td>差异计算报 KeyError: 'row_key'</td>
+<td>同上（实际列未找到导致基准表为空）</td>
+<td>修正参数后重跑</td>
+</tr>
+<tr>
+<td>计划列没有滚动（输出只有"X月实际"一列有数）</td>
+<td>未识别到上月模板，或误选了空模板（程序会弹窗+报告警告）</td>
+<td>将上月上报版模板放入源目录；确认报告"上月模板（滚动填充来源）"指向正确文件</td>
+</tr>
+<tr>
+<td>滚动填充写入0格</td>
+<td>选中了数据区为空的上月模板（旧月份空白模板），或当月模板/上月模板拿反了（程序会警告）</td>
+<td>换用真正有数的上月上报版模板重跑；核对报告"上月模板（滚动填充来源）"指向的文件是否比当期模板旧</td>
+</tr>
+<tr>
+<td>自动识别取错文件</td>
+<td>目录中多份同类文件</td>
+<td>用 <code>--bank-file/--template-file/--prev-template</code> 显式指定</td>
+</tr>
+<tr>
+<td>新月份计划列（如"次年4月计划"）空白</td>
+<td>上月模板无此月份，按规则留空</td>
+<td>人工按当月资金计划/最新经营情况填写（模板填表说明第6条）</td>
+</tr>
+</tbody>
+</table>
+</body>
+</html>

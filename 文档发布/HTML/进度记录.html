@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>进度记录</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  font-size: 14px; line-height: 1.75; color: #1f2937; background: #fff;
+  margin: 0 auto; padding: 32px 40px 64px; max-width: 900px;
+}
+h1 { font-size: 26px; color: #0f172a; border-bottom: 3px solid #2563eb; padding-bottom: 10px; margin: 0 0 20px; }
+h2 { font-size: 20px; color: #1e3a8a; border-bottom: 1px solid #bfdbfe; padding-bottom: 6px; margin: 34px 0 14px; page-break-after: avoid; }
+h3 { font-size: 16.5px; color: #1e40af; margin: 24px 0 10px; page-break-after: avoid; }
+h4 { font-size: 15px; color: #334155; margin: 18px 0 8px; }
+p { margin: 8px 0; }
+a { color: #2563eb; text-decoration: none; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; page-break-inside: avoid; }
+th { background: #eff6ff; color: #1e3a8a; font-weight: 600; }
+th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; vertical-align: top; }
+tbody tr:nth-child(even) { background: #f8fafc; }
+code { font-family: "Consolas", "Courier New", monospace; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 1px 5px; font-size: 0.92em; color: #be185d; }
+pre { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px; overflow-x: auto; page-break-inside: avoid; }
+pre code { background: none; border: none; color: inherit; padding: 0; }
+blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid #f59e0b; background: #fffbeb; color: #78350f; }
+blockquote p { margin: 4px 0; }
+hr { border: none; border-top: 1px solid #e2e8f0; margin: 28px 0; }
+ul, ol { padding-left: 26px; }
+li { margin: 3px 0; }
+.doc-meta { color: #64748b; font-size: 12.5px; margin-bottom: 18px; }
+.doc-meta strong { color: #334155; }
+@page { size: A4; margin: 16mm 14mm 18mm; }
+@media print {
+  body { max-width: none; padding: 0; font-size: 12px; }
+  h1 { font-size: 21px; } h2 { font-size: 17px; } h3 { font-size: 14.5px; }
+  table { font-size: 11px; }
+  pre { background: #f8fafc; color: #0f172a; border: 1px solid #e2e8f0; }
+  a { color: #1f2937; }
+}
+</style>
+</head>
+<body>
+<div class="doc-meta"><strong>进度记录</strong> ｜ 现金流滚动预测表自动填报 V1 · 变更与验证记录 ｜ 生成时间：2026-10-29 00:12</div>
+<h1>进度记录</h1>
+<blockquote>
+<p>项目: 现金流滚动预测表自动化填报（V1）
+更新: 2026-10-02</p>
+</blockquote>
+<h2>本次操作（2026-10-02 晚）：9月期（26.10）正式填报 + 10月期工作版模板生成</h2>
+<h3>数据来源</h3>
+<p>用户提供 <code>D:\2022.5.24起财务工作存档\BaiduSyncdisk\06.现金流\2026\10</code>（9月银行账/凭证/M03/FSSC/资金计划/9月期待上报版），
+已按项目惯例组装到 <code>数据源/26.10/</code>。</p>
+<h3>关键事项</h3>
+<ol>
+<li><strong>当期（10月期）正式模板公司未下发</strong>：存档区只有 9月期模板（md5 与 26.09 原件相同，
+   其预测区"26.9月-27.2月"是纯计划列，无"9月实际"列可回填）。按 8月期→9月期、4月期→5月期
+   实测换代规律，用 <code>make_october_template.py</code>（新增脚本）从 9月期空模板生成
+   <strong>10月期工作版模板</strong>：历史区推进一格（新增 9月计划/9月实际/9月末应收三列，插在"8月末应收"后），
+   预测区右移至列31-37（26.10月-27.3月），合计/年末应收列同步右移，主表副表公式统一 +3 列，
+   副表月份窗口 9-2月，sheet 改名"2026年10-2027年3月滚动预测"，填表说明月份口径滚动。
+   <strong>性质为工作版：公司正式模板下发后需用同脚本对新模板换代重跑，或直接誊数。</strong></li>
+<li><strong>银行账文件名带连字符</strong>：本期导出名为"2026.9银行存款-辅助明细账"（多一个"-"），
+   文件发现严格子串匹配不到"银行存款辅助明细账"。已在 26.10 副本内改回标准命名
+   （网盘原件未动）。若下期仍为此命名，考虑在 cashflow_file_discovery 关键字匹配加连字符容错。</li>
+<li><strong>其他货币资金辅助账本期未提供</strong>：本期 POS 归集转账（"收到（待清算商户款项）转账"16 笔
+   合计约 36.4 万）全部直接记在银行账内，单账模式已正确保留为 POS 收入，不影响归集。</li>
+</ol>
+<h3>运行与结果</h3>
+<p><code>python cashflow_autofill.py --source-dir 数据源/26.10 --output-dir output/26.10 --actual-month 9</code></p>
+<ul>
+<li>流水 118 条：分类回填 107、排除 11（内部往来）、未分类 0（比 8月期更干净）</li>
+<li>9月实际：收入小计 238.86 万（租金/物业 230.86 + 其他业务收入 8.00）、
+  支出合计 88.41 万、净现金流 150.45 万</li>
+<li>滚动填充：主表 281 格 + 副表 36 格 + 月末应收 13 格（9月计划=160 等从上期待上报版同月滚入）</li>
+<li>M03 对账：经营收入工具 238.86 万 vs M03 237.48 万，差 1.38 万；
+  <strong>净现金流工具 150.45 万 vs M03 -12.70 万，差 163.15 万（已归因，非错误）</strong>：
+  ①150 万业主租金预付款（对方科目"租赁负债_<strong>内部单位</strong>_租赁付款额"，排除正确；
+  M03 将其计入非经营，故 M03 总净增加额 = 经营净额 137.30 + 非经营 -150.00 = -12.70）；
+  ②内部划拨 110 万×2 + 10 万×2 等两端对销排除。
+  验证：全账簿借贷净额 -127,009.87 元 = M03 净增加额 -127,010 元，分毫不差；
+  工具 150.45 = M03 - 内部往来 163.15，符合填表说明第 4 条口径（净现金流=M03净增加额-内部往来）。</li>
+<li>遗留待人工：M03 经营流出比工具多约 11.77 万，疑与本期缺其他货币资金账有关，
+  补账后重跑核对。
+  （→ 已于同日晚间断根排查解决，见下节：11.77 万=物业费 131,471.33−误打款退还 13,800，两笔均为规则误判，已修复并与 M03 分项对平。）</li>
+</ul>
+<h2>本次操作（2026-10-02 深夜）：M03 对不平断根排查与修复——分项桥接全部归零</h2>
+<h3>排查结论（每一分钱都有归宿）</h3>
+<p>将 M03 全部明细行拆开与工具逐项对账，历次"对不平"实际由 <strong>3 笔规则误判 + 1 个解析器缺陷</strong>构成，无任何神秘口径差：</p>
+<table>
+<thead>
+<tr>
+<th>差异</th>
+<th style="text-align: right;">金额</th>
+<th>根因</th>
+<th>修复</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>经营收入差</td>
+<td style="text-align: right;">+13,800.00</td>
+<td>扩尚文化"误打款退还"（8月原收入13,800的9月冲回）：工具经共享层"保证金退回"（含裸"退还"）错归保证金支出；M03 冲减本期销售商品收入。PRIMARY 规则"误打款<strong>退回</strong>"与摘要"误打款<strong>退还</strong>"一字之差未命中</td>
+<td>新增收入冲回翻转：<code>is_income_refund_row</code> 把此类银行流出翻转为<strong>负收入</strong>（与8月原收入对称），置 PRIMARY 收入规则首位</td>
+</tr>
+<tr>
+<td>经营流出差</td>
+<td style="text-align: right;">+131,471.33</td>
+<td>园城三季度物业服务费：对方科目"应付账款_<strong>内部单位</strong>"（集中支付挂账总部）被排除层误伤；M03 计入购买商品接受劳务（收款方在合并范围外）</td>
+<td>排除豁免：<code>应付账款_内部单位</code>+费用摘要+非划拨 → 正常分类（归物业成本）</td>
+</tr>
+<tr>
+<td>净现金流差</td>
+<td style="text-align: right;">+1,500,000.00</td>
+<td>茶马付业主公司整租租金预付款 133万+17万：对方科目"租赁负债_<strong>内部单位</strong>_租赁付款额"被排除；M03 计入"支付其他与筹资活动有关的现金"且未被汇总抵销=收款方在范围外</td>
+<td>排除豁免：<code>租赁付款额</code>+租金/租赁摘要+非划拨 → 归租金支出行（与8月18.9万同性质处理）</td>
+</tr>
+<tr>
+<td>（排查中自查）</td>
+<td style="text-align: right;">9,560</td>
+<td>M03 解析器向后扫列，把"购建固定资产"的<strong>本期累计</strong> 9,560 误当本月（本月实际为0）</td>
+<td>解析器只取本月列（左栏B/右栏G）</td>
+</tr>
+</tbody>
+</table>
+<h3>断根机制（防复发）</h3>
+<ol>
+<li><strong>分项桥接对账</strong>：报告 M03 节升级为四行桥接表（经营流入小计 / 流出合计（经营+投资+筹资）/ 非经营净额 / 净增加额），工具与 M03 逐行自动比对，差异&gt;2万 console+报告双告警。<strong>本期四行全部 0.00</strong>：</li>
+<li>经营流入 2,374,766.01 = 2,374,766.01</li>
+<li>流出合计 2,501,775.88 = 2,501,775.88（含租金支出 150 万，M03 列筹资）</li>
+<li>非经营净额 -1,500,000.00 = -1,500,000.00</li>
+<li>净增加额 -127,009.87 = -127,009.87</li>
+<li><strong>数据完整性门禁</strong>：报告新增"数据完整性门禁"节。本期提示：其他货币资金辅助账未提供（POS 按银行账归集净额计）。凭证列表经核实为 4 sheet 全账簿覆盖（每 sheet 一账簿、sheet 名即账簿名；此前"只覆盖金阶"系排查时只读首 sheet 的误判，已纠正并加 <code>read_voucher_book_names</code> 门禁校验）。</li>
+<li><strong>回归保证</strong>：修复后重跑 26.09 期（8月定稿），全工作簿逐单元格 <strong>0 差异</strong>；账簿名识别改为"sheet 名即账簿名（本项目惯例），泛名 Sheet1 才读表头"。</li>
+</ol>
+<h3>修复后期末数（9月实际，AC列）</h3>
+<p>收入小计 237.48 万（租金/物业 230.86 + 其他业务收入 6.62=8.00−1.38 冲回）；
+支出合计 250.18 万（物业成本 28.84 含物业费 13.15、租金支出 150、保证金支出 12.88 等）；
+净现金流 <strong>-12.69 万</strong> = M03 净增加额 -12.70 万 − 内部往来(划拨镜像对销=0)，完全符合填表说明第 4 条口径。
+分类 110/118、排除 8（划拨镜像4+4）、未分类 0。</p>
+<h3>模板行归属口径说明（不影响小计）</h3>
+<p>M03"销售商品/其他经营"的标签归属与模板"租金/物业 vs 其他业务收入"行语义不同（如湘府餐饮 5 万 M03 标销售商品、模板归其他业务收入），该层级差异为展示口径，桥接表已注明不影响小计。若需行级对齐，待用户提供全账簿凭证列表（含现金流量项目列）后可做标签级分类。</p>
+<h3>exe</h3>
+<p>GUI/CLI 已用断根修复版源码重打包（20:40-20:41），此前 19:05 版作废。</p>
+<h2>本次操作（2026-10-02 深夜二）：资金计划刷新功能（用户截图指认 2 问题）</h2>
+<p>用户截图指认副表黄色区与计划列 2 个问题，深入分析定案（详见
+《副表与计划列问题深入分析_2026-10-02.md》）：</p>
+<ol>
+<li><strong>副表工程改造支出行 = 上月底稿硬编码等差占位数 10,11,12,13,14,15</strong>（其余 5 行
+   在上月底稿为主表引用公式 =AB15 式），被滚动继承后与主表（10,16.45,6,10,10,11）矛盾。</li>
+<li><strong>主表 10 月计划列未按 10 月资金计划刷新</strong>：旧滚动值支出 147.45/净 +12.55，
+   资金计划 192.29/<strong>-32.29</strong>（第二业主租金 67 万、物业 49、行政 7、税金 9、工程 0、工改 0），
+   方向性错误 44.84 万；填表说明第 6 条本要求按资金计划填列。</li>
+</ol>
+<h3>新增能力</h3>
+<ul>
+<li><code>read_funding_plan(path, target_month)</code>：按<strong>标题行</strong>选 sheet（sheet 名滞后陷阱——
+  文件 sheet 名"2026年9月"内容实为 10 月计划；滇池银河/袁晓岑等历史 sheet 自动跳过），
+  解析成本费用支出计划（万元），块切换区分甲方/乙方收入与支出。</li>
+<li><code>apply_funding_plan(ws, plan, month)</code>：主表 {month}月计划列 + 副表黄色区以资金计划为准；
+  副表其余月份列回归主表同月计划镜像（清假数）；公式行不动；返回变更清单。</li>
+<li>CLI <code>--funding-plan</code> / <code>--no-funding-plan</code>；目标月默认 = 实际月 + 1；
+  自动识别源目录含"资金计划"文件；报告新增「资金计划刷新」节 + 门禁标注。</li>
+</ul>
+<h3>验证</h3>
+<ul>
+<li>26.10 重跑（20261002_212105）：主表 10 月计划 16 项全部命中资金计划
+  （租金 67/物业 49/人工 39.29/行政 7/税金 9/工改 0/工程 0 → 支出 192.29、净 -32.29）；
+  副表 10 月列=资金计划（合计 67）、11-2 月工改假数修正为镜像（6/10/10/11）；
+  主表 13 项+副表 7 项变更与推演完全一致；9 月实际列与 M03 四行桥接不受影响。</li>
+<li>26.09 <code>--no-funding-plan</code> 回归：全工作簿 0 差异；带资金计划跑 9 月刷新亦正常
+  （13+9 项，留证后清理，定稿产物未覆盖）。</li>
+<li>文档同步：算法.md（总体流程/M03 分项桥接口径表/新增六.6 资金计划刷新算法）、
+  spec.md（输入表/CLI/流程/M03 节/7.1 资金计划刷新）、
+  问题修复验证报告.md（BUG-2026-1002-01~06）。</li>
+<li>注意：用户当时在 Excel 中开着 203907 版旧输出（文件锁），最新版为 212105，
+  交付时提醒以 212105 为准。</li>
+</ul>
+<h2>同日早些：共享规则接线后首次正式填报 + 实际列缺失崩溃修复</h2>
+<h3>背景</h3>
+<p>R-5 共享规则接线（<code>rules_shared/classification_rules.json</code> 默认开启）10-01 深夜完成，
+A/B 对拍 428 笔零差异，但尚未跑过完整 <code>run_autofill</code> 正式填报。本次用接线后源码
+复跑 26.09 期（8 月流水）正式填报。</p>
+<h3>运行</h3>
+<p><code>python cashflow_autofill.py --source-dir 数据源/26.09 --output-dir output/2026.10.02 --actual-month 8</code></p>
+<p>（注意：<code>--actual-month</code> 传<strong>月份数字</strong>。26.09 模板预测区"26.9月-27.2月"全部是纯计划列，
+没有"9月实际"列，实际数据回填列是"8月实际"。）</p>
+<h3>结果（与 8-28 定稿口径逐项一致）</h3>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th style="text-align: right;">值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>识别流水 / 分类 / 排除 / 未分类</td>
+<td style="text-align: right;">106 / 100 / 5 / 1</td>
+</tr>
+<tr>
+<td>Z8 租金/物业</td>
+<td style="text-align: right;">198.34 万</td>
+</tr>
+<tr>
+<td>Z11 其他业务收入</td>
+<td style="text-align: right;">4.72 万（工会划拨 2.0 + 待确认 2.72）</td>
+</tr>
+<tr>
+<td>Z12 保证金收入</td>
+<td style="text-align: right;">2.11 万</td>
+</tr>
+<tr>
+<td>Z13 收入小计</td>
+<td style="text-align: right;">205.17 万（M03 差 -563 元）</td>
+</tr>
+<tr>
+<td>Z27 支出合计</td>
+<td style="text-align: right;">78.46 万（含业主租金支出 18.9 万）</td>
+</tr>
+<tr>
+<td>Z28 净现金流</td>
+<td style="text-align: right;">126.71 万（M03 差 +393 元）</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>滚动填充：主表 251 格 + 副表 36 格 + 月末应收 13 格；本月新增月份（2月计划）按设计留空。</li>
+<li>未分类 1 条：2026-08-24 "8-21收到闫晓艳诉讼案件诉讼退费" 1,129 元（对方科目管理费用_诉讼费），留人工判断。</li>
+<li>人工复核清单 12 条（整租口径下零星收入归集）。</li>
+<li>产物：<code>output/2026.10.02/现金流量滚动预测_已填报_20261002_190000.xlsx</code>（+复核簿+报告）。</li>
+<li>修复后回归：两次正式运行报告仅文件名时间戳不同、已填报工作簿逐单元格 0 差异。</li>
+</ul>
+<h3>顺手修复：实际列缺失时差异表 KeyError 崩溃</h3>
+<p><code>cashflow_autofill.py</code> <code>build_variance_df</code>：模板找不到"X月实际"列时
+<code>extract_template_baseline</code> 返回无 <code>row_key</code> 列的空表，原代码直接 merge 崩溃
+（控制台刚提示"跳过实际数据回填"就崩）。已加守卫：返回带标准列的空表，
+下游按"无差异预警"呈现。意义：下月期模板若当月列只有计划列（26.09 模板即如此），
+误传或结构变化时不再崩。</p>
+<h3>exe 重打包（2026-10-02 19:05，GUI/CLI 两个）</h3>
+<p>旧 exe 停留在 8-28（不含 10-01 共享规则接线与本次崩溃修复）。已用当前源码重打包：
+- <code>cashflow_gui_app.exe</code>（62MB，GUI 版 tkinter，共享规则复选框默认勾选）
+- <code>cashflow_cli_app.exe</code>（62MB，命令行版）
+- 黑盒验证：CLI exe 实跑 26.09 退出码 0，产物与源码运行逐单元格 0 差异；
+  GUI exe 启动正常（onefile 父+子双进程属正常形态）。</p>
+<h2>历史：本次操作（2026-08-28）：工会划拨计入 + M03 完全对平</h2>
+<h3>需求</h3>
+<p>用户要求与 M03 <strong>完全对平</strong>。M03 是合并口径，"收到其他经营现金 42,184"里包含工会划拨 20,000，
+因此工会划拨<strong>应计入模板</strong>（归其他业务收入），才能对平。</p>
+<h3>改动（cashflow_autofill.py）</h3>
+<ol>
+<li><strong>撤销工会划拨排除</strong>（此前按"不同主体"排除）</li>
+<li><strong>工会划拨归其他业务收入</strong>：新增收入规则 <code>include_any: ["工会划拨"]</code>，row_key = <code>乙方（云泰方）|其他业务收入</code></li>
+<li><strong>M03 对账基准修正</strong>：经营收入对照 <strong>M03 经营活动现金流入小计</strong>（而非销售商品），
+   因为工会划拨/营销推广/待确认属于"收到其他经营现金"</li>
+</ol>
+<h3>验证（8月数据，完全对平）</h3>
+<table>
+<thead>
+<tr>
+<th>对账项</th>
+<th style="text-align: right;">工具/模板</th>
+<th style="text-align: right;">M03</th>
+<th style="text-align: right;">差异</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>经营收入（收入小计Z13）</td>
+<td style="text-align: right;">2,051,700</td>
+<td style="text-align: right;">2,052,263</td>
+<td style="text-align: right;"><strong>-563</strong> ✅</td>
+</tr>
+<tr>
+<td>净现金流（Z28）</td>
+<td style="text-align: right;">1,267,100</td>
+<td style="text-align: right;">1,266,707</td>
+<td style="text-align: right;"><strong>+393</strong> ✅</td>
+</tr>
+<tr>
+<td>支出合计（Z27）</td>
+<td style="text-align: right;">784,600</td>
+<td style="text-align: right;">785,556</td>
+<td style="text-align: right;">-956 ✅</td>
+</tr>
+</tbody>
+</table>
+<p>三个维度差异均 &lt;0.1万，完全对平。报告 M03 对账不再标红。</p>
+<h3>8月实际列最终值</h3>
+<ul>
+<li>Z8 租金/物业 = 198.34万</li>
+<li>Z11 其他业务收入 = 4.72万（营销推广1.32 + 待确认1.4 + 工会2.0）</li>
+<li>Z12 保证金收入 = 2.11万</li>
+<li>收入小计 Z13 = 205.17万</li>
+<li>支出合计 Z27 = 78.46万（含租金支出18.9万）</li>
+<li>净现金流 Z28 = 126.71万</li>
+</ul>
+<h2>历史：本次操作（2026-08-28）：营销推广/待确认收入拆分 + 工会划拨排除（已撤销）</h2>
+<h3>背景</h3>
+<p>用户核对时发现工具与 M03 现金流量表对不上。经排查：工具此前<strong>只读取「银行存款辅助明细账」</strong>，
+漏掉「其他货币资金(1012)」账——8月SPEC口径为"辅助明细账 = 银行存款1002 + 其他货币资金1012"。</p>
+<h3>改造内容（cashflow_autofill.py）</h3>
+<ol>
+<li><strong>数据源识别新增其他货币资金账</strong>：<code>SourceFiles.other_funds_file</code>，自动识别"其他货币资金"辅助账</li>
+<li><strong>双账合并读取</strong>：银行存款账 + 其他货币资金账 concat 去重</li>
+<li><strong>POS 归集去重</strong>：银行存款账的"待清算商户款项…转账"与其他货币账的商户收款是<strong>同一笔 POS 资金的两端</strong>
+   （镜像），双账齐备时剔除银行账的归集转账避免重复；仅单账时保留作为 POS 入账现金流</li>
+<li><strong>POS 商户收入</strong>（对方科目"预收账款_租金/综合/固定/燃气"）计入租金/物业；POS 手续费计其他业务支出</li>
+<li><strong>M03 对账校验</strong>：自动读取 M03 销售商品/经营净额/净增加额，报告新增"M03 现金流量表对账"小节，
+   经营收入/净现金流与 M03 比对，差异 &gt;2万 标红 ⚠ 提醒</li>
+</ol>
+<h3>验证结果（8月数据）</h3>
+<ul>
+<li>Z8 租金/物业 = <strong>2,010,600</strong> vs M03 销售商品 <strong>2,010,079</strong>，差 <strong>521</strong>（≈0，对平 ✅）</li>
+<li>Z28 净现金流 = <strong>1,247,100</strong> vs M03 现金净增加额 <strong>1,266,707</strong>，差 <strong>-19,607</strong>（口径差：营销推广/待确认归入方式不同）</li>
+<li>报告已含 M03 对账小节，经营收入差异 21,621 自动标红提醒</li>
+</ul>
+<h3>分类规则（本次修正，用户确认口径）</h3>
+<table>
+<thead>
+<tr>
+<th>流水</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>"收到(XX)款项" + 预收账款_租金/综合/固定/燃气</td>
+<td>计租金/物业收入</td>
+</tr>
+<tr>
+<td>"待清算商户款项…转账"</td>
+<td>实际入账现金流（POS归集），双账合并去重只计一次</td>
+</tr>
+<tr>
+<td>"待清算商户款项…转账手续费"</td>
+<td>计其他业务支出</td>
+</tr>
+<tr>
+<td>资金划拨/内部单位/工会</td>
+<td>排除（内部往来）</td>
+</tr>
+<tr>
+<td>企划活动/物料（对方科目含进项税）</td>
+<td>计企划费用（非税金）</td>
+</tr>
+<tr>
+<td>场地租赁/租赁付款额（外部业主租金）</td>
+<td>计租金支出 Z26</td>
+</tr>
+</tbody>
+</table>
+<h2>历史：本次操作（2026-08-27 一）：修复"报填报完毕、实际输出为空"故障</h2>
+<h3>1. 故障现象</h3>
+<p>8月27日用 <code>数据源\26.09</code>（9月期数据，目录化组织）运行自动填报，程序提示完成，
+但已填报文件除"8月实际"列外全部为空（历史计划/实际、9月-次年1月预测计划、副表均空白）。</p>
+<h3>2. 根因（共4处，已全部修复）</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>缺陷</th>
+<th>位置</th>
+<th>后果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>上月模板识别只认"用来比对<em>"命名、且只在源目录</em><em>父目录</em>*兜底查找</td>
+<td><code>find_prev_template</code></td>
+<td>源目录改为 <code>数据源\26.09</code> 子目录后，识别不到旁边的"26.7.27…上报版"，误取父目录里4月份的<strong>空白</strong>旧模板，滚动填充写入0格</td>
+</tr>
+<tr>
+<td>2</td>
+<td>滚动填充写成"N月→N+1月"<strong>移位</strong>映射</td>
+<td><code>roll_forward_plan_data</code>（原 <code>curr_month = prev_month + 1</code>）</td>
+<td>即使找到正确上月模板，也会把上月8月计划填进本月9月计划列，整表错位</td>
+</tr>
+<tr>
+<td>3</td>
+<td>滚动0格/未识别上月模板时<strong>静默成功</strong>，GUI 无控制台输出、报告只字不提</td>
+<td><code>run_autofill</code>/GUI/报告</td>
+<td>用户只看到"自动填报已完成"，不知道实际列以外全空</td>
+</tr>
+<tr>
+<td>4</td>
+<td>默认回填月份 = 上月（<code>today.month - 1</code>）</td>
+<td><code>default_actual_month</code></td>
+<td>8月末运行默认填"7月实际"；5月28日运行曾把5月流水写进"4月实际"列（错一个月）</td>
+</tr>
+</tbody>
+</table>
+<h3>3. 修复内容（经存档实证验证）</h3>
+<p>用存档 <code>D:\2022.5.24起财务工作存档\BaiduSyncdisk\06.现金流\2026\07、08</code> 历次上报版逐列比对，
+确认正确滚动规则为<strong>同月映射</strong>（上月模板N月列 → 本月模板N月列；历史区/预测区同月列按出现顺序配对）：</p>
+<ul>
+<li><strong>上月模板识别</strong>：① 源目录内带"上报版/上月/提交/用来比对"标记的模板；② 源目录内其他滚动预测模板；③ 父目录兜底（兼容旧布局）。全部排除 Excel 锁文件（<code>~$</code>）与工具自身输出（已填报/复核/报告）</li>
+<li><strong>当前模板识别</strong>：优先选<strong>不带</strong>上报版/上月/提交标记的文件，防止把上月上报版当成当前模板</li>
+<li><strong>滚动填充改为同月配对映射</strong>：主表计划列+实际列（第4行标题）、月末应收列（第3行标题）、副表（第31行标题）</li>
+<li><strong>副表按"项目"名称匹配行</strong>（新旧模板副表行数/顺序不同：新版删了"公共事业费""业主租金"两行，按行号复制会错位）</li>
+<li><strong>已有值单元格（含公式行）一律不覆盖</strong>；上月预测区末月之后的新增月份（本次为次年2月计划）留空待人工按资金计划填写</li>
+<li><strong>诚实报告</strong>：滚动0格或未识别上月模板时，控制台警告 + 报告置顶警告 + GUI 弹窗警告（<code>RunResult.roll_forward_summary</code>）</li>
+<li><strong>默认月份改为当月</strong>（月末编制，填当月实际，与模板"填表说明"一致）</li>
+</ul>
+<h3>4. 验证结果（2026-08-27 15:50 重跑）</h3>
+<ul>
+<li>上月模板正确识别：<code>26.7.27云南云泰2026年8月-2027年1月现金流量滚动预测模板_上报版.xlsx</code></li>
+<li>滚动填充：主表251格 + 副表36格 + 月末应收13格</li>
+<li>产出 <code>output\2026.8.27\现金流量滚动预测_已填报_20260827_155047.xlsx</code>：</li>
+<li>1-7月计划/实际历史列 = 上月上报版同月值（D8=150、W8=119.93、W17=40.26 与上报版一致）</li>
+<li>8月计划 Y=160（上月同月，"不得修改"项）、8月实际 Z=185.22（银行流水分类回填，与14:57故障版本一致）</li>
+<li>9月-次年1月计划 AB-AF=上月同月值；次年2月计划 AG 留空</li>
+<li>副表6个项目按名称匹配滚动，合计公式保留</li>
+<li>exe 已用新源码重新打包（cashflow_gui_app.exe / cashflow_cli_app.exe）</li>
+</ul>
+<h3>5. 数据目录新约定（重要）</h3>
+<p>源目录按期数建子目录（如 <code>数据源\26.09</code>），<strong>当期模板与上月上报版模板放在同一子目录</strong>即可，
+程序自动区分（带"上报版/上月/提交"标记的为上月模板）。</p>
+<h2>历史</h2>
+<ul>
+<li>2026-04-29：首次打包 exe（旧版，已覆盖）</li>
+<li>2026-05-28：源码更新（计划列滚动填充、差异分析增强）</li>
+<li>2026-08-15：重新打包 exe（PyInstaller 6.x，体积 296MB→31MB）</li>
+<li>2026-08-27：修复滚动填充同月映射/上月模板识别/静默失败/默认月份四缺陷，重新打包 exe</li>
+</ul>
+<h2>2026-10-08 — 冒烟脚本预期同步 + A/B基线刷新</h2>
+<ul>
+<li><code>dev_smoke_shared_rules.py</code>：10-02 口径变更（误打款/待确认款项退还(退回)并入 PRIMARY 收入规则首组）后，"JSON-未知款项退回"用例的旧预期（OFF 未分类）失效；该用例改为"PRIMARY-误打款退还(收入冲回)"（ON/OFF 均一级规则命中，开关无关），JSON tier 覆盖由其余 5 条用例保持。冒烟 93 项全过、exit=0。</li>
+<li><code>dev_ab_shared_rules.py --dump-baseline</code> 重新转储 10-02 变更后的基线（311 行）；复跑对拍：回归零差异、A/B 一致 311/311、差异 0、来源变化 2（结果不变）。</li>
+</ul>
+<h2>2026-10-28 — 11月期模板兼容性验证 + 删除重复 EXE、重打 GUI 单版</h2>
+<ul>
+<li><strong>兼容性验证</strong>：11月期新模板（2026年11月-2027年4月，历史区新增 10月计划/实际/月末应收三列、预测区右移至 AH-AM、副表窗口 10-3月）与现有代码完全兼容——列/行/sheet 均按表头文本动态定位，无硬编码列号。以上月（10月期）上报版为滚动源实测：主表 318 格、副表 36 格、月末应收 13 格，新增 4月计划列按设计留空，公式行未破坏。</li>
+<li><strong>删除重复 EXE</strong>：V1 下 cashflow_gui_app.exe 与 cashflow_cli_app.exe 为同一工具的两个入口（同批次 PyInstaller 产物），保留日常操作用的 GUI 版，两个旧 EXE 均已删除（git 不跟踪，属构建产物；另一项目 费用分类汇总系统-v2.0 的 EXE 未动）。</li>
+<li><strong>重打</strong>：PyInstaller 6.22.0 + Python 3.13.15，按 打包生成EXE.bat 参数重打 <code>cashflow_gui_app.exe</code>（62.5MB）。启动验证正常；并用同源码临时打 CLI 版跑 11月期新模板端到端通过（滚动填充 318/36/13、资金计划缺失优雅降级、报告/复核簿正常）。</li>
+<li><strong>文档同步</strong>：现金流自动填报说明 / 使用说明 / 注意事项 / spec 去除 CLI EXE 引用（命令行入口改 <code>python cashflow_autofill.py</code>，运行命令行自动填报.bat 自动回退）；打包生成EXE.bat 改为仅打 GUI 版。</li>
+<li><strong>注意</strong>：EXE 依赖与它同目录的 <code>分类规则列表.csv</code> 和 <code>rules_shared/</code>，移动或单独拷贝 EXE 到别处会报"未找到分类规则文件"，需保持 EXE 留在 V1 目录内。</li>
+</ul>
+<h2>2026-10-28 — 11月期填报问题修复：内部往来误排除 + 收入冲回漏翻 + 规则版本统一</h2>
+<p><strong>问题现象</strong>：11月期（26.11）填报后 M03 分项桥接三项全红——经营流入差 -69.9 万、流出差 +2.1 万，
+净增加额虽平但分项错位；用户当日两次试跑分别踩中"上月模板含'已填报'不被识别"和
+"手动指定模板/上月模板拿反"两个坑。</p>
+<p><strong>根因与修复</strong>（均在 <code>cashflow_autofill.py</code>，M03 分项实证驱动）：</p>
+<ol>
+<li><strong>内部往来误排除（-69.9 万主因）</strong>：曲靖项目第二季度委托管理收入 72 万，对方科目
+   <code>应收账款_内部单位_应收服务费</code>，被"内部单位"关键字误杀。M03 将其计入经营活动现金流入小计。
+   新增 carve-out：<code>应收账款_内部单位</code> 不排除（除非摘要呈划拨/调拨特征）——与 2026-10-02 的
+   <code>应付账款_内部单位</code>、<code>租赁负债_内部单位</code>+租赁付款额 两处 carve-out 同一原则：
+   科目名带"内部单位"不代表现金流是内部往来，以 M03 分项归属为准。</li>
+<li><strong>委托管理收入漏分类</strong>：一级规则只认"委托管理费"，认不出"委托管理收入"，补关键词
+   （否则 72 万取消排除后会落入未分类）。</li>
+<li><strong>收入冲回漏翻（+2.1 万错位）</strong>："退还…预缴租金及综管费"20,950.73 落入其他业务支出，
+   M03 口径为负数冲减经营流入。新增复合翻转模式：退还/退回 + 预缴/预收/综管费/综合管理费/租金。
+   经 M03 反向验证：<strong>保证金/押金退还不翻</strong>（47,000+2,466.80 两笔计流出才与 M03 对平），
+   只翻收入类退还，不翻往来类退还。</li>
+<li><strong>规则版本统一</strong>：根目录 <code>分类规则列表.csv</code>（4 月版）与 26.09 五月"最终版"（多 24 条
+   商户名/供应商规则、停用 5 条行政费用关键字）并存，文件发现按文件名长度排序导致
+   五月版从未生效。三个月数据（9/10/11月）双版分类结果逐笔一致，已将五月版独有规则
+   合并进根目录权威版（142 行，原 4 月版备份为 <code>分类规则列表_合并前备份_20260428.csv</code>），
+   并删除 26.11 里的重复副本；<code>EXPENSE_CSV_ROW_MAP</code> 补 <code>租金支出</code> 映射。</li>
+<li><strong>文件发现容错</strong>：银行辅助明细账导出名每月变（"2026.9银行存款-辅助明细账"带连字符、
+   "2026.10.25辅助明细账"缺"银行存款"），新增归一化+"辅助明细账"兜底；
+   未识别到上月模板时，日志点名被"已填报"等标记排除的文件并提示改名/--prev-template。</li>
+</ol>
+<p><strong>验证</strong>：
+- 11月期重跑：M03 分项桥接三项差异全部 0.00（流入 1,860,115.48 / 流出 1,122,008.31 /
+  净增加额 738,107.17）；排除仅剩真实的园城→金阶内部划拨一对（93,092.31×2）；
+  滚动填充 318/36/13 格；正确产出已放入 <code>数据源/26.11/Output/…_175319.xlsx</code>
+- 回归：9 月轮、10 月轮用修复后代码重跑，分类汇总、模板写入明细、M03 对账与改造前<strong>逐项一致</strong>
+- GUI EXE 已按新源码重新打包</p>
+<h2>2026-10-28 — 费用分类与抵消规则固化为可再生产文档</h2>
+<ul>
+<li>新增根目录 <code>费用分类与抵消规则.md</code>（511 行）：规则栈与优先级、模板行映射、32 条一级规则全量、
+  共享规则库接线清单、137 条 CSV 规则按类别分组、抵消与清理规则（内部往来 carve-out 三处 +
+  收入冲回翻转两类 + 保证金不翻边界 + POS 镜像去重 + 副表镜像回归）、M03 四项桥接验收标准、
+  变更流程、按实证日期的变更记录。</li>
+<li>新增 <code>生成规则文档.py</code>：文档表格全部由脚本从 <code>cashflow_autofill.py</code> / <code>分类规则列表.csv</code> /
+  <code>rules_shared/classification_rules.json</code> <strong>实时提取生成</strong>，改规则后重跑即同步，文档与实现不漂移；
+  文档头部带生成时间与 git 版本号。</li>
+<li>固化接线：填报报告「默认口径说明」新增指向该文档的说明行；<code>现金流自动填报说明.md</code> §6 优化入口、
+  <code>注意事项.md</code> §9.3 均改为指向该文档 + 生成器。</li>
+<li>GUI EXE 已按新源码重打（18:29）。</li>
+</ul>
+<h2>2026-10-28 — 使用说明体系更新</h2>
+<ul>
+<li><code>使用说明.md</code>（快速上手）全面更新：文档指向修正（原指向已停用的《用户操作说明书》改为
+  注意事项/费用分类与抵消规则）、实际月份跨月手改告警、M03 口径由"收入小计 Z13/净现金流 Z28"
+  改为模板无关的四项分项桥接、数据源目录树补资金计划与上报版命名约束（不能含"已填报"）、
+  银行账文件名容错说明、命令行示例改 Python 入口、新增"规则与文档"节。</li>
+<li><code>数据文件要求.md</code>：输入表补"当期资金计划"（2026-10-02 起）、目录树改 26.11 示例并移除
+  "规则 CSV 放月份目录"的旧约定（改为根目录唯一权威版）、常见错误表补"模板/上月模板拿反"场景。</li>
+<li><code>用户操作说明书.md</code>：标注停用——内容为前身"费用分类汇总系统"（2026-02）的旧流程，
+  已无任何文档引用，正文保留作历史存档，现行用法指向 <code>使用说明.md</code>。</li>
+</ul>
+<h2>2026-10-28 — 思维导图 + HTML/PDF 发布件 + 用户操作说明书重写</h2>
+<ul>
+<li><strong>《用户操作说明书.md》重写为 v2.0.0</strong>：按现行 GUI（数据源与输出/手动指定文件/填报参数/
+  高级选项/日志六区）与现行流程（含实际月份跨月告警、资金计划刷新、M03 四项桥接验收、
+  六类警告处理、FAQ）重写，替换原"费用分类汇总系统"旧版内容（旧版在 git 历史可查）。</li>
+<li><strong>两张思维导图</strong>（<code>生成思维导图.py</code> 生成，SVG+PNG 双格式，存 <code>文档发布/思维导图/</code>）：
+  ① 现流表（M03）科目勾稽关系——四层活动结构、表尾三级勾偕、工具↔M03 四项桥接、
+  影响勾稽的抵消规则，全部带 10 月实数验证；② 文件关系与取数计算逻辑——9 类输入的发现
+  规则、取数链（四级分类）、计划列链、关键计算、对账链、输出三件套。</li>
+<li><strong>HTML/PDF 发布件</strong>（<code>生成HTML.py</code> 生成 HTML，Chromium 打印为 PDF，
+  存 <code>文档发布/HTML/</code>、<code>文档发布/PDF/</code>）：使用说明、数据文件要求、用户操作说明书 三份，
+  A4 版式、页脚页码、表格/代码块打印友好。文档有改时重跑 <code>python 生成HTML.py</code> 即可再生成。</li>
+</ul>
+<h2>2026-10-28 — GUI 界面优化（输出可见 / 补指定入口 / 结果摘要 / 扫描对齐 / 月份防呆）</h2>
+<p>背景：10 月期两次试跑分别踩中"上月模板含已填报不被识别（GUI 无指定入口）"和"模板/上月模板
+拿反"，且 EXE 窗口版运行过程无任何输出、完成后看不到 M03 对账结果。</p>
+<p><code>cashflow_autofill_gui.py</code> 重写（旧版在 git 历史可查）：</p>
+<ol>
+<li><strong>运行输出实时进日志框</strong>：stdout/stderr 行缓冲重定向 + 主线程轮询着色（警告橙/错误红/提示蓝/成功绿）；
+   工作线程结果改队列投递，不再跨线程调 tkinter（更稳健）</li>
+<li><strong>手动指定区补两个入口</strong>：上月上报版、当期资金计划（与 CLI <code>--prev-template</code> / <code>--funding-plan</code> 对齐）</li>
+<li><strong>完成弹窗改为结果摘要对话框</strong>：流水计数、滚动格数、资金计划刷新项数、<strong>M03 四项桥接表</strong>、
+   警告清单 + 打开报告/工作簿/输出目录按钮</li>
+<li><strong>扫描改用引擎的发现函数</strong>（<code>discover_source_files</code>）：按角色显示每个文件将怎么用，
+   与运行时取用完全一致；上月模板缺失时点名"已填报"等被排除文件并给出改名/指定建议</li>
+<li><strong>实际月份与模板联动</strong>：读模板最后一个"N月实际"列，不符即时提示（跨月补跑防呆）</li>
+<li><strong>体验</strong>：目录/参数记忆（<code>.gui_config.json</code>，已入 .gitignore）、高级选项可折叠、清空日志、
+   失败提示只显示末行+引导看日志、文件说明对话框补资金计划/上月模板约定</li>
+</ol>
+<p>验证（<code>test_gui.py</code> 程序化端到端，真实跑一次填报）：扫描结果/月份提示/72 笔流水
+（分类 70、排除 2、未分类 0）/资金计划刷新 9+11 项/M03 四项桥接（三项精确归零，
+非经营净额 M03 侧无数据按报告口径不标警）/日志捕获 17 行/配置写盘，全部通过；
+GUI EXE 已重打（21:11）。截图验证因当前会话桌面不可捕获未做，功能验证已全覆盖。
+文档同步：<code>用户操作说明书.md</code> §4/§5/§7/§8、<code>使用说明.md</code> 方式一，HTML/PDF 已重新生成。</p>
+<h2>2026-10-29 — 分类规则可选化（以《费用分类与抵消规则》为基准）+ 发布件更新</h2>
+<ul>
+<li><strong>分类规则 CSV 改为可选项</strong>：<code>discover_source_files</code> 找不到 CSV 时不再报错，自动回退
+  <strong>内置一级规则 + 共享规则库</strong>（默认项）；<code>load_rule_table(None)</code> 返回空表；
+  报告/复核簿注明"未提供 CSV，使用内置规则"。
+  《费用分类与抵消规则.md》即为分类规则的基准文档（由 生成规则文档.py 从代码生成，
+  CSV 内容与其 §5 一致），GUI 标题栏新增「费用分类与抵消规则」按钮直接打开；
+  扫描结果在 CSV 缺失时注明回退行为。</li>
+<li><strong>集成验证</strong>：临时 base-dir（仅 rules_shared、无任何 CSV）跑完整填报 → 退出码 0、
+  报告注明回退内置规则、分类正常完成。</li>
+<li><strong>思维导图更新</strong>：文件关系图的规则节点改为"可选层"，SVG/PNG 已重新生成。</li>
+<li><strong>文档更新</strong>：数据文件要求（输入表+§3.3）、使用说明、用户操作说明书（§2/§8 FAQ）
+  同步"CSV 可选+回退"口径；进度记录补两轮条目。</li>
+<li><strong>发布件扩充为四份</strong>：使用说明、数据文件要求、用户操作说明书、进度记录
+  （HTML + PDF，<code>生成HTML.py</code> 的 DOCS 列表加入 progress.md）。</li>
+<li>GUI EXE 已按最新源码重打。</li>
+</ul>
+</body>
+</html>

@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>用户操作说明书</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  font-size: 14px; line-height: 1.75; color: #1f2937; background: #fff;
+  margin: 0 auto; padding: 32px 40px 64px; max-width: 900px;
+}
+h1 { font-size: 26px; color: #0f172a; border-bottom: 3px solid #2563eb; padding-bottom: 10px; margin: 0 0 20px; }
+h2 { font-size: 20px; color: #1e3a8a; border-bottom: 1px solid #bfdbfe; padding-bottom: 6px; margin: 34px 0 14px; page-break-after: avoid; }
+h3 { font-size: 16.5px; color: #1e40af; margin: 24px 0 10px; page-break-after: avoid; }
+h4 { font-size: 15px; color: #334155; margin: 18px 0 8px; }
+p { margin: 8px 0; }
+a { color: #2563eb; text-decoration: none; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; page-break-inside: avoid; }
+th { background: #eff6ff; color: #1e3a8a; font-weight: 600; }
+th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; vertical-align: top; }
+tbody tr:nth-child(even) { background: #f8fafc; }
+code { font-family: "Consolas", "Courier New", monospace; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 1px 5px; font-size: 0.92em; color: #be185d; }
+pre { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px; overflow-x: auto; page-break-inside: avoid; }
+pre code { background: none; border: none; color: inherit; padding: 0; }
+blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid #f59e0b; background: #fffbeb; color: #78350f; }
+blockquote p { margin: 4px 0; }
+hr { border: none; border-top: 1px solid #e2e8f0; margin: 28px 0; }
+ul, ol { padding-left: 26px; }
+li { margin: 3px 0; }
+.doc-meta { color: #64748b; font-size: 12.5px; margin-bottom: 18px; }
+.doc-meta strong { color: #334155; }
+@page { size: A4; margin: 16mm 14mm 18mm; }
+@media print {
+  body { max-width: none; padding: 0; font-size: 12px; }
+  h1 { font-size: 21px; } h2 { font-size: 17px; } h3 { font-size: 14.5px; }
+  table { font-size: 11px; }
+  pre { background: #f8fafc; color: #0f172a; border: 1px solid #e2e8f0; }
+  a { color: #1f2937; }
+}
+</style>
+</head>
+<body>
+<div class="doc-meta"><strong>用户操作说明书</strong> ｜ 现金流滚动预测表自动填报 V1 · 图形界面操作手册 ｜ 生成时间：2026-10-29 00:12</div>
+<h1>用户操作说明书（现金流滚动预测表自动填报 V1）</h1>
+<h2>文档信息</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>文档版本</td>
+<td>2.0.0</td>
+</tr>
+<tr>
+<td>更新日期</td>
+<td>2026-10-28</td>
+</tr>
+<tr>
+<td>适用系统</td>
+<td>现金流滚动预测表自动填报工具 V1（前身「费用分类汇总系统」已取代）</td>
+</tr>
+<tr>
+<td>目标读者</td>
+<td>财务人员、系统操作人员</td>
+</tr>
+<tr>
+<td>配套文档</td>
+<td><code>使用说明.md</code>（快速上手）、<code>注意事项.md</code>（踩坑记录）、<code>数据文件要求.md</code>（输入输出）、<code>费用分类与抵消规则.md</code>（规则全文）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>目录</h2>
+<ol>
+<li><a href="#1-系统概述">系统概述</a></li>
+<li><a href="#2-运行环境">运行环境</a></li>
+<li><a href="#3-启动程序">启动程序</a></li>
+<li><a href="#4-界面说明">界面说明</a></li>
+<li><a href="#5-每月操作流程">每月操作流程</a></li>
+<li><a href="#6-填报参数详解">填报参数详解</a></li>
+<li><a href="#7-运行结果与警告处理">运行结果与警告处理</a></li>
+<li><a href="#8-常见问题">常见问题</a></li>
+</ol>
+<hr />
+<h2>1. 系统概述</h2>
+<h3>1.1 系统简介</h3>
+<p>本工具将银行辅助明细账（含其他货币资金账）的流水按规则自动分类，回填现金流量滚动预测模板的
+"X月实际"列；同时从上月上报版模板按同月映射滚动填充历史与预测计划列，按当期资金计划刷新
+当月计划，并与 M03 现金流量表自动对账，最终输出填报结果、复核工作簿和填报报告。</p>
+<h3>1.2 主要功能</h3>
+<table>
+<thead>
+<tr>
+<th>功能模块</th>
+<th>功能描述</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>文件自动识别</td>
+<td>按文件名关键字识别数据源目录内的各输入文件，导出名每月变也能容错发现</td>
+</tr>
+<tr>
+<td>流水分类</td>
+<td>四级规则：排除层 → 一级业务规则 → 共享规则库 → CSV 规则</td>
+</tr>
+<tr>
+<td>实际列回填</td>
+<td>分类结果按模板行写入"N月实际"列（元→万元）</td>
+</tr>
+<tr>
+<td>计划列滚动</td>
+<td>上月上报版同月配对复制；新月份留空人工填写</td>
+</tr>
+<tr>
+<td>资金计划刷新</td>
+<td>当月主表计划列与副表当月列按资金计划万元数刷新</td>
+</tr>
+<tr>
+<td>M03 对账</td>
+<td>经营流入/流出/非经营净额/净增加额四项桥接，差异自动标红</td>
+</tr>
+<tr>
+<td>差异与复核</td>
+<td>与模板基准比对生成差异预警；笼统收款进人工复核清单</td>
+</tr>
+</tbody>
+</table>
+<h3>1.3 系统特点</h3>
+<ul>
+<li>✅ <strong>免 Python 环境</strong>：图形版 EXE 双击即用</li>
+<li>✅ <strong>规则可配</strong>：一级规则/共享规则/CSV 规则分层，改规则不用动主流程</li>
+<li>✅ <strong>自动对账</strong>：M03 四项桥接是每月验收标准，差异 &gt;2 万自动标红</li>
+<li>✅ <strong>不覆盖历史</strong>：每次运行生成带时间戳的新文件</li>
+<li>✅ <strong>不静默失败</strong>：缺文件、拿错模板、刷新未执行都会在日志/弹窗/报告三处提示</li>
+</ul>
+<hr />
+<h2>2. 运行环境</h2>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>操作系统</td>
+<td>Windows 10 / 11（64 位）</td>
+</tr>
+<tr>
+<td>其他依赖</td>
+<td>EXE 版无需安装 Python；查看报告需 Excel 与文本编辑器</td>
+</tr>
+<tr>
+<td>源码运行（可选）</td>
+<td>Python 3.11+，<code>pip install pandas openpyxl</code></td>
+</tr>
+<tr>
+<td>打包（开发者）</td>
+<td>PyInstaller：<code>pip install pyinstaller</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>⚠️ <strong>EXE 建议留在项目 V1 目录内使用</strong>：根目录的 <code>分类规则列表.csv</code> 和
+<code>rules_shared\classification_rules.json</code> 是权威规则来源。2026-10-29 起 CSV 为可选项——
+单独拷贝 EXE 到别处<strong>不再报错</strong>，但会回退内置规则（根目录权威 CSV 不生效），口径可能变旧。</p>
+</blockquote>
+<hr />
+<h2>3. 启动程序</h2>
+<p><strong>方式一：双击 EXE（推荐）</strong></p>
+<ol>
+<li>找到项目目录下的 <code>cashflow_gui_app.exe</code></li>
+<li>双击启动</li>
+</ol>
+<p><strong>方式二：批处理启动</strong></p>
+<p>双击 <code>运行自动填报.bat</code>（效果同方式一；找不到 EXE 时自动回退 Python 源码）</p>
+<p><strong>方式三：命令行</strong></p>
+<pre><code class="language-bash">python cashflow_autofill.py --source-dir 数据源\26.11 --output-dir output\26.11 --actual-month 10
+</code></pre>
+<p>参数说明见 <code>现金流自动填报说明.md</code>；命令行版 EXE 已精简移除，批处理会自动回退源码运行。</p>
+<hr />
+<h2>4. 界面说明</h2>
+<p>界面从上到下分六个区域：</p>
+<pre><code>┌──────────────────────────────────────────────────────────────┐
+│ 标题栏：现金流滚动预测自动填报          [数据源文件说明] 按钮  │
+├──────────────────────────────────────────────────────────────┤
+│ ① 数据源与输出                                                │
+│    数据源目录 [______________] [选择目录]                     │
+│    输出目录   [______________] [选择目录]                     │
+│    [扫描数据源目录]                                           │
+│    ┌──────────────────────────────────────────────────────┐  │
+│    │ 识别结果（与运行时的实际取用一致）：                    │  │
+│    │ ✓ 当月模板：…   ✓ 上月上报版：…                        │  │
+│    │ ✓ 银行辅助账：…  ✓ 凭证列表：…  ✓ M03：…  ✓ 资金计划：… │  │
+│    │ ✗ 未找到的文件会说明原因（如&quot;已填报&quot;不会被当上月模板）  │  │
+│    └──────────────────────────────────────────────────────┘  │
+├──────────────────────────────────────────────────────────────┤
+│ ② 手动指定文件（留空则自动识别）                              │
+│    银行辅助账 / 当月模板 / 上月上报版 / 当期资金计划 / 规则CSV │
+├──────────────────────────────────────────────────────────────┤
+│ ③ 填报参数                                                    │
+│    实际月份 [10]  ← 与模板最后一个&quot;N月实际&quot;列联动校验          │
+│    收入口径 [整租项目（经营收入归乙方）▾]                      │
+├──────────────────────────────────────────────────────────────┤
+│ ④ 高级选项（可折叠，默认收起）                                │
+│    ▸ 展开后：仅包含/排除账簿关键字、甲/乙方关键字、共享规则开关 │
+├──────────────────────────────────────────────────────────────┤
+│ ⑤ 操作按钮：[开始自动填报] [恢复默认] [打开输出目录] [清空日志] │
+├──────────────────────────────────────────────────────────────┤
+│ ⑥ 运行日志：识别、分类、滚动、资金计划、M03 对账全过程实时输出 │
+└──────────────────────────────────────────────────────────────┘
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>区域</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>① 数据源与输出</td>
+<td>选当月数据源目录（如 <code>数据源/26.11</code>）和输出目录；点「扫描数据源目录」后，结果框按<strong>角色</strong>显示每个文件将怎么用（与运行时取用完全一致），必选文件缺失会说明原因</td>
+</tr>
+<tr>
+<td>② 手动指定文件</td>
+<td>自动识别不准或上月模板命名不规范（含"已填报"）时，逐个覆盖；<strong>上月上报版和当期资金计划在这里指定</strong></td>
+</tr>
+<tr>
+<td>③ 填报参数</td>
+<td>实际月份（默认当月；与模板实际列不符时会即时提示，跨月补跑防呆）；收入口径默认"整租项目"</td>
+</tr>
+<tr>
+<td>④ 高级选项</td>
+<td>账簿过滤关键字、甲/乙方账簿识别关键字、共享规则库开关；日常不用可保持收起</td>
+</tr>
+<tr>
+<td>⑤ 操作按钮</td>
+<td>「开始自动填报」启动；「恢复默认」重置参数；「打开输出目录」查看结果；「清空日志」清理日志框</td>
+</tr>
+<tr>
+<td>⑥ 运行日志</td>
+<td>引擎的识别/分类/滚动/对账输出实时进日志（警告橙色、错误红色、提示蓝色、成功绿色）</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p>界面会记住上次使用的目录和参数（存 <code>.gui_config.json</code>），下次打开自动带出。</p>
+</blockquote>
+<hr />
+<h2>5. 每月操作流程</h2>
+<p><strong>第 1 步：取得当月空白模板</strong></p>
+<p>从集团拿到当期空白模板（如 <code>2026年11月-2027年4月现金流量滚动预测模板.xlsx</code>）。
+模板结构每月右移三列是正常换代，工具按表头动态定位，无需任何处理。</p>
+<p><strong>第 2 步：组装数据源目录</strong></p>
+<p>在 <code>数据源\</code> 下按期数建子目录（如 <code>数据源\26.11</code>），放入：</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th style="text-align: center;">必需性</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>银行辅助明细账</td>
+<td style="text-align: center;">必选</td>
+<td>当月流水主数据（导出名缺"银行存款"也能识别）</td>
+</tr>
+<tr>
+<td>其他货币资金辅助明细账</td>
+<td style="text-align: center;">推荐</td>
+<td>POS 商户收款/手续费，双账合并才完整</td>
+</tr>
+<tr>
+<td>当月空白模板</td>
+<td style="text-align: center;">必选</td>
+<td>填报目标</td>
+</tr>
+<tr>
+<td>上月上报版</td>
+<td style="text-align: center;">必选</td>
+<td>计划列滚动来源；<strong>文件名不能含"已填报"</strong></td>
+</tr>
+<tr>
+<td>凭证列表</td>
+<td style="text-align: center;">推荐</td>
+<td>辅助分类核验</td>
+</tr>
+<tr>
+<td>M03 现金流量表</td>
+<td style="text-align: center;">推荐</td>
+<td>对账基准，放进即自动生效</td>
+</tr>
+<tr>
+<td>当期资金计划</td>
+<td style="text-align: center;">推荐</td>
+<td>刷新当月计划列</td>
+</tr>
+</tbody>
+</table>
+<p><strong>第 3 步：扫描确认</strong></p>
+<p>选择数据源目录 → 点「扫描数据源目录」→ 结果框按角色列出每个文件将怎么用：
+当月模板、上月上报版、银行辅助账、其他货币资金账、凭证列表、M03、当期资金计划、分类规则。
+必选文件缺失会直接说明原因（如“含工具输出标记，不会被当作上月模板”）。</p>
+<p><strong>第 4 步：设置参数</strong></p>
+<ul>
+<li>输出目录：建议 <code>output\26.11</code>（自动创建）</li>
+<li>实际月份：<strong>月末编制填当月</strong>（10 月末填 10，默认即当月）；跨月后跑必须手改，
+  实际月份与模板最后一个“N月实际”列不符时界面会即时提示</li>
+<li>收入口径：默认“整租项目”不用动</li>
+</ul>
+<p><strong>第 5 步：开始填报</strong></p>
+<p>点「开始自动填报」，按钮变灰、状态显示“处理中”；<strong>运行日志区实时显示</strong>
+识别、分类、滚动填充、资金计划刷新、M03 对账的全过程，无需等待结束才知道进展。</p>
+<p><strong>第 6 步：查看结果摘要</strong></p>
+<p>完成后弹出「填报完成 · 结果摘要」对话框，一眼确认：</p>
+<ul>
+<li>回填列、流水计数（分类/排除/未分类）</li>
+<li>计划列滚动格数、资金计划刷新项数</li>
+<li><strong>M03 四项桥接表</strong>（差异应全为 0，&gt;0.01 标 ⚠）</li>
+<li>警告清单（如有）</li>
+</ul>
+<p>对话框内可直接「打开报告 / 打开工作簿 / 打开输出目录」。有警告时按第 7 节对照处理，处理后重跑。</p>
+<p><strong>第 7 步：核对报告细节</strong></p>
+<p>摘要过关后，如需细项再打开填报报告（<code>.md</code>）核对：
+「M03 现金流量表对账」小节、「计划列滚动填充」格数、「待人工复核」清单逐条确认
+（笼统的“收到（其他)款项”需人工判断归集）、「数据完整性门禁」各项状态。</p>
+<p><strong>第 8 步：人工补填与上报</strong></p>
+<ul>
+<li>补填新增月份的计划列（如“次年4月计划”，按当月资金计划/最新经营情况）</li>
+<li>核对无误后另存为上报版，命名含“上报版”（如 <code>云南云泰2026年11月…_上报版.xlsx</code>）</li>
+<li>归档，并把该上报版存入下月数据源目录（作为下月的“上月上报版”）</li>
+</ul>
+<hr />
+<h2>6. 填报参数详解</h2>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>实际月份</td>
+<td>当月</td>
+<td>回填哪个月的"X月实际"。传月份数字（1–12），<strong>不是 YYYYMM</strong></td>
+</tr>
+<tr>
+<td>收入口径</td>
+<td>整租项目</td>
+<td>经营收入归乙方收入区；需按账簿拆分时改"按账簿识别甲方/乙方"</td>
+</tr>
+<tr>
+<td>仅包含账簿关键字</td>
+<td>空</td>
+<td>只保留核算账簿名含指定关键字的流水（多个用逗号分隔）</td>
+</tr>
+<tr>
+<td>排除账簿关键字</td>
+<td>空</td>
+<td>排除指定账簿（如排除总部账簿）</td>
+</tr>
+<tr>
+<td>甲方账簿关键字</td>
+<td>项目</td>
+<td>识别甲方（业主方）账簿</td>
+</tr>
+<tr>
+<td>乙方账簿关键字</td>
+<td>商业管理有限公司</td>
+<td>识别乙方（云泰方）账簿</td>
+</tr>
+<tr>
+<td>共享规则库</td>
+<td>开</td>
+<td>接入 <code>rules_shared/classification_rules.json</code>；关闭后回到一级规则+CSV 旧路径</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>7. 运行结果与警告处理</h2>
+<h3>7.1 输出三件套</h3>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>现金流量滚动预测_已填报_*.xlsx</code></td>
+<td>最终填报结果（模板副本 + 汇总/明细/排除/预警/复核 5 张附表）</td>
+</tr>
+<tr>
+<td><code>现金流量滚动预测_计算取数复核_*.xlsx</code></td>
+<td>逐笔分类与取数回溯，供复核</td>
+</tr>
+<tr>
+<td><code>现金流量滚动预测填报报告_*.md</code></td>
+<td>滚动填充 + M03 对账 + 分类汇总 + 差异预警 + 复核清单</td>
+</tr>
+</tbody>
+</table>
+<p>结果摘要对话框内可直接打开以上文件；日志框保留本次运行全过程，便于回溯。</p>
+<h3>7.2 警告与处理</h3>
+<table>
+<thead>
+<tr>
+<th>警告/提示</th>
+<th>含义</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>未识别到上月模板</td>
+<td>源目录没有可用的上月上报版</td>
+<td>放入上月上报版；名字含"已填报"的要改名（日志会点名被排除的文件）</td>
+</tr>
+<tr>
+<td>滚动填充写入 0 格</td>
+<td>上月模板数据区为空，或当月/上月模板拿反了</td>
+<td>换真正有数的上报版；核对报告"上月模板"指向是否比当期模板旧</td>
+</tr>
+<tr>
+<td>M03 分项桥接 &gt;2 万</td>
+<td>分类口径与 M03 不一致</td>
+<td>按《费用分类与抵消规则》§6 排查：新变体→补规则；附件缺失→补导</td>
+</tr>
+<tr>
+<td>其他货币资金辅助账未提供</td>
+<td>单账模式，POS 在途/手续费有差异风险</td>
+<td>补导其他货币资金辅助明细账</td>
+</tr>
+<tr>
+<td>当期资金计划无法解析</td>
+<td>资金计划文件打不开或没有目标月 sheet</td>
+<td>核对是否为当期且能正常打开的资金计划</td>
+</tr>
+<tr>
+<td>完成（有警告）弹窗</td>
+<td>存在上述任一警告</td>
+<td>按提示处理后重跑；输出文件本身已生成，可先查看报告判断</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>8. 常见问题</h2>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>原因</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>分类规则 CSV 缺失/EXE 被单独拷走</td>
+<td>2026-10-29 起 CSV 为可选项：自动回退内置一级规则+共享规则库，不再报错</td>
+<td>仍建议放回 V1 目录（根目录权威 CSV 才生效）；规则基准见标题栏「费用分类与抵消规则」按钮</td>
+</tr>
+<tr>
+<td>扫描结果提示"未找到上月上报版"</td>
+<td>上月模板文件名含"已填报"被当作工具输出排除</td>
+<td>在「手动指定文件·上月上报版」浏览选中，或把文件改名为含"上报版"的名字再扫描</td>
+</tr>
+<tr>
+<td>提示"模板中未找到'11月实际'列"</td>
+<td>实际月份设错了（跨月跑没手改）</td>
+<td>把实际月份改成要回填的月份数字（界面提示会显示模板最后实际列）</td>
+</tr>
+<tr>
+<td>计划列没有滚动（只有"X月实际"一列有数）</td>
+<td>未识别到上月模板</td>
+<td>放入含"上报版"标记的上月上报版，或在手动指定区选中</td>
+</tr>
+<tr>
+<td>自动识别取错文件</td>
+<td>目录内多份同类文件</td>
+<td>用"手动指定文件"区覆盖，或清理目录</td>
+</tr>
+<tr>
+<td>新月份计划列空白</td>
+<td>上月模板无此月份，规则留空</td>
+<td>人工按当月资金计划填写（模板填表说明第6条）</td>
+</tr>
+<tr>
+<td>收入全部落在乙方</td>
+<td>默认整租项目口径</td>
+<td>需要按账簿拆分时切换收入口径</td>
+</tr>
+<tr>
+<td>改规则后 EXE 还是旧行为</td>
+<td>改了源码没重新打包</td>
+<td>运行 <code>打包生成EXE.bat</code> 重新打包</td>
+</tr>
+<tr>
+<td>日志框没有运行信息</td>
+<td>旧版 EXE（输出未接日志）</td>
+<td>用 2026-10-28 后重打的 EXE；源码运行 <code>python cashflow_autofill_gui.py</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>附：规则与文档索引</h2>
+<table>
+<thead>
+<tr>
+<th>想了解什么</th>
+<th>看哪份文档</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>快速上手</td>
+<td><code>使用说明.md</code></td>
+</tr>
+<tr>
+<td>输入输出文件细节</td>
+<td><code>数据文件要求.md</code></td>
+</tr>
+<tr>
+<td>分类规则、抵消规则全文</td>
+<td><code>费用分类与抵消规则.md</code>（由 <code>生成规则文档.py</code> 自动生成）</td>
+</tr>
+<tr>
+<td>勾稽关系全景</td>
+<td><code>文档发布/思维导图/思维导图-现流表科目勾稽关系.svg</code></td>
+</tr>
+<tr>
+<td>文件关系与取数逻辑</td>
+<td><code>文档发布/思维导图/思维导图-文件关系与取数计算逻辑.svg</code></td>
+</tr>
+<tr>
+<td>实现原理</td>
+<td><code>算法.md</code>、<code>程序运行逻辑文档.md</code></td>
+</tr>
+<tr>
+<td>踩坑记录</td>
+<td><code>注意事项.md</code></td>
+</tr>
+</tbody>
+</table>
+</body>
+</html>

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使用说明</title>
+<style>
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+body {
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  font-size: 14px; line-height: 1.75; color: #1f2937; background: #fff;
+  margin: 0 auto; padding: 32px 40px 64px; max-width: 900px;
+}
+h1 { font-size: 26px; color: #0f172a; border-bottom: 3px solid #2563eb; padding-bottom: 10px; margin: 0 0 20px; }
+h2 { font-size: 20px; color: #1e3a8a; border-bottom: 1px solid #bfdbfe; padding-bottom: 6px; margin: 34px 0 14px; page-break-after: avoid; }
+h3 { font-size: 16.5px; color: #1e40af; margin: 24px 0 10px; page-break-after: avoid; }
+h4 { font-size: 15px; color: #334155; margin: 18px 0 8px; }
+p { margin: 8px 0; }
+a { color: #2563eb; text-decoration: none; }
+table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 13px; page-break-inside: avoid; }
+th { background: #eff6ff; color: #1e3a8a; font-weight: 600; }
+th, td { border: 1px solid #cbd5e1; padding: 6px 10px; text-align: left; vertical-align: top; }
+tbody tr:nth-child(even) { background: #f8fafc; }
+code { font-family: "Consolas", "Courier New", monospace; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 1px 5px; font-size: 0.92em; color: #be185d; }
+pre { background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px; overflow-x: auto; page-break-inside: avoid; }
+pre code { background: none; border: none; color: inherit; padding: 0; }
+blockquote { margin: 12px 0; padding: 8px 16px; border-left: 4px solid #f59e0b; background: #fffbeb; color: #78350f; }
+blockquote p { margin: 4px 0; }
+hr { border: none; border-top: 1px solid #e2e8f0; margin: 28px 0; }
+ul, ol { padding-left: 26px; }
+li { margin: 3px 0; }
+.doc-meta { color: #64748b; font-size: 12.5px; margin-bottom: 18px; }
+.doc-meta strong { color: #334155; }
+@page { size: A4; margin: 16mm 14mm 18mm; }
+@media print {
+  body { max-width: none; padding: 0; font-size: 12px; }
+  h1 { font-size: 21px; } h2 { font-size: 17px; } h3 { font-size: 14.5px; }
+  table { font-size: 11px; }
+  pre { background: #f8fafc; color: #0f172a; border: 1px solid #e2e8f0; }
+  a { color: #1f2937; }
+}
+</style>
+</head>
+<body>
+<div class="doc-meta"><strong>使用说明</strong> ｜ 现金流滚动预测表自动填报 V1 · 快速上手 ｜ 生成时间：2026-10-29 00:12</div>
+<h1>使用说明（快速上手）</h1>
+<blockquote>
+<p>详细说明见：<code>现金流自动填报说明.md</code>（程序位置与命令）、<code>注意事项.md</code>（踩坑记录）、
+<code>费用分类与抵消规则.md</code>（分类与抵消规则全文，由 <code>生成规则文档.py</code> 自动生成）。
+本文档为 2026-10-28 更新（10 月期填报修复 + 规则固化 + EXE 精简）后的最新操作要点。</p>
+</blockquote>
+<h2>每月操作流程（月末编制，填当月实际）</h2>
+<ol>
+<li>从集团拿到<strong>当期空白模板</strong>（如"2026年11月-2027年4月现金流量滚动预测模板.xlsx"）</li>
+<li>在 <code>数据源\</code> 下按期数建子目录（如 <code>数据源\26.11</code>），放入以下文件：</li>
+</ol>
+<p><code>数据源/
+   └── 26.11/                                     ← 按期数建子目录
+       ├── *辅助明细账*.xlsx                       ← 必选（现金流主数据；导出名每月变，
+       │                                             缺"银行存款"也能自动识别）
+       ├── *其他货币资金*辅助明细账*.xlsx          ← 推荐（POS商户收款/手续费，双账合并）
+       ├── 2026年11月-2027年4月…模板.xlsx          ← 必选（当期空白模板）
+       ├── 云南云泰2026年10月…_上报版.xlsx         ← 必选（上月上报版，滚动填充来源；
+       │                                             文件名不能含"已填报"）
+       ├── 凭证列表_*.xlsx                         ← 推荐（分类核验）
+       ├── …M03_现金流量表.xlsx                    ← 推荐（M03对账基准）
+       └── 资金计划*.xlsx                          ← 推荐（刷新当期月计划列）</code></p>
+<blockquote>
+<p>分类规则不需要放进月份目录：工具自动使用项目根目录的 <code>分类规则列表.csv</code>（唯一权威版，
+2026-10-28 起已合并各版独有规则）。在月份目录放副本会造成版本漂移。
+分类规则为<strong>可选项</strong>（2026-10-29 起）：不提供时自动用内置一级规则+共享规则库；
+规则基准见根目录 <code>费用分类与抵消规则.md</code>（GUI 标题栏也有打开按钮）。</p>
+</blockquote>
+<ol>
+<li>运行工具（见下），<strong>实际月份 = 当月</strong>（10 月末编制 11 月期表就填 10，默认即当月，无需手改）；
+   若跨月后才跑（如 11 月初才补填 10 月），必须把实际月份手改成 10，
+   否则找不到"11月实际"列会跳过实际回填、资金计划月也会错位</li>
+<li>检查报告：</li>
+<li><strong>「M03 现金流量表对账」</strong>小节：分项桥接四项差异应为 0；&gt;2 万标红 ⚠，
+     按《费用分类与抵消规则》§6 排查（新变体→补规则；附件缺失→补导）</li>
+<li>"计划列滚动填充"小节应有格数且无置顶警告</li>
+<li>"待人工复核"清单逐条确认</li>
+<li>人工补填新月份计划（如"次年4月计划"，按当月资金计划/最新经营情况填写）</li>
+<li>核对后另存为上报版（命名惯例 <code>26.x.x云南云泰…模板_上报版.xlsx</code>），归档并存入下期数据源目录</li>
+</ol>
+<h2>方式一：GUI（推荐，无需命令行）</h2>
+<ol>
+<li>双击 <strong><code>cashflow_gui_app.exe</code></strong>（须与 <code>分类规则列表.csv</code>、<code>rules_shared\</code> 同在 V1 目录，不要单独拷走）</li>
+<li>选择<strong>数据源目录</strong>（如 <code>数据源/26.11</code>），点「扫描数据源目录」——结果框按角色显示每个文件将怎么用，
+   必选文件缺失会说明原因（如"已填报"不会被当上月模板）</li>
+<li>选择<strong>输出目录</strong>（如 <code>output/26.11</code>）</li>
+<li>确认<strong>实际月份</strong>（默认当月；与模板实际列不符时界面会提示；跨月跑要手改），收入口径默认"整租项目"即可</li>
+<li>点「开始自动填报」，运行日志实时显示全过程；完成后弹出<strong>结果摘要对话框</strong>
+   （流水计数、滚动格数、M03 四项桥接、警告清单），可直接打开报告/工作簿/输出目录</li>
+<li>若弹出警告，按提示处理后重跑</li>
+</ol>
+<blockquote>
+<p>界面自动记住上次使用的目录与参数；上月上报版、当期资金计划可在「手动指定文件」区指定。</p>
+</blockquote>
+<h2>方式二：命令行</h2>
+<pre><code class="language-bash"># 按期数子目录组织（推荐）
+python cashflow_autofill.py --source-dir 数据源\26.11 --output-dir output\26.11 --actual-month 10
+
+# 指定具体文件（上月模板文件名含&quot;已填报&quot;时不会被自动识别，须显式指定或改名）
+python cashflow_autofill.py --bank-file &quot;银行辅助账.xlsx&quot; --template-file &quot;当期模板.xlsx&quot; --prev-template &quot;上月上报版.xlsx&quot; --actual-month 10
+</code></pre>
+<p>也可双击 <code>运行自动填报.bat</code>（GUI）/ <code>运行命令行自动填报.bat</code>（命令行版 EXE 已精简移除，自动回退 Python 源码运行）。</p>
+<h2>输出结果</h2>
+<p>运行完成后在输出目录生成：</p>
+<table>
+<thead>
+<tr>
+<th>文件</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>现金流量滚动预测_已填报_*.xlsx</code></td>
+<td>最终填报结果（历史列滚动 + 实际列回填），交给业务使用</td>
+</tr>
+<tr>
+<td><code>现金流量滚动预测_计算取数复核_*.xlsx</code></td>
+<td>复核取数是否正确（逐笔分类明细）</td>
+</tr>
+<tr>
+<td><code>现金流量滚动预测填报报告_*.md</code></td>
+<td>滚动填充状态 + <strong>M03对账</strong> + 分类汇总 + 差异预警 + 待人工复核项</td>
+</tr>
+</tbody>
+</table>
+<h2>M03 对账说明</h2>
+<p>工具自动读取 M03 现金流量表，与模板做<strong>分项桥接</strong>（四项差异应全为 0）：</p>
+<table>
+<thead>
+<tr>
+<th>对账项</th>
+<th>工具口径</th>
+<th>M03 口径</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>经营活动现金流入小计</td>
+<td>非排除收入合计</td>
+<td>经营活动现金流入小计</td>
+</tr>
+<tr>
+<td>流出合计</td>
+<td>非排除支出合计</td>
+<td>经营+投资+筹资流出</td>
+</tr>
+<tr>
+<td>非经营净额</td>
+<td>排除净额 − 投资/筹资性质行</td>
+<td>投资净额+筹资净额+汇率</td>
+</tr>
+<tr>
+<td>现金及现金等价物净增加额</td>
+<td>全账净额</td>
+<td>现金及现金等价物净增加额</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>差异 &gt;2 万报告标红 ⚠，需按《费用分类与抵消规则.md》§6 排查：新变体→补规则，附件缺失→补导</li>
+<li>2026-10-28 十月期验证：四项差异全部 <strong>0.00</strong>（流入 1,860,115.48 / 流出 1,122,008.31 / 净增加额 738,107.17）</li>
+<li><strong>只要把 M03 放进数据源目录，对账自动生效</strong></li>
+</ul>
+<h2>数据源目录约定（2026-08-27 起，2026-10-28 补充）</h2>
+<ul>
+<li>上月模板文件名带"上报版/上月/提交/用来比对"任一标记即可自动识别；<strong>不能含"已填报"</strong>
+  （会被当工具输出排除；未识别到上月模板时日志会点名被排除的文件并提示改名）</li>
+<li>当期模板识别：优先<strong>不带</strong>上述标记的文件（防止把上报版当成当期模板）</li>
+<li>银行辅助明细账导出名每月变（带连字符/缺"银行存款"）：严格关键字落空后自动走容错兜底，无需手动指定</li>
+<li>旧布局（模板直接放 <code>数据源\</code> 根目录）仍可用</li>
+</ul>
+<h2>规则与文档</h2>
+<ul>
+<li>分类规则、抵消规则（内部往来 carve-out、收入冲回翻转、POS 镜像去重）全文见根目录
+  <code>费用分类与抵消规则.md</code></li>
+<li>改规则后必须 <code>python 生成规则文档.py</code> 重新生成该文档，并按其中 §7 流程做端到端与 M03 验证</li>
+</ul>
+<h2>重新打包（开发者）</h2>
+<p>双击 <code>打包生成EXE.bat</code>（需安装 PyInstaller：<code>pip install pyinstaller</code>；只打 GUI 版）。
+修改源码后<strong>必须</strong>重新打包，否则双击运行的仍是旧逻辑。</p>
+</body>
+</html>
