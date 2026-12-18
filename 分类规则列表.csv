@@ -141,3 +141,7 @@
 67,INC001,主营业务收入,income,keyword,固定点位,2,1
 70,INC002,综合管理费收入,income,keyword,综合管理费,2,1
 105,INC001,主营业务收入,income,keyword,确认,2,1
+151,EXP004,人工成本,expense,keyword,体检,1,1
+152,EXP004,人工成本,expense,keyword,职业资格,1,1
+153,EXP005,行政费用,expense,keyword,前程无忧,1,1
+155,INC004,其他业务收入,income,keyword,注册退款,1,1

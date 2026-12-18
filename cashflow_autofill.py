@@ -143,6 +143,13 @@ PRIMARY_RULES = [
     {
         "kind": "income",
         "category_name": "主营业务收入",
+        # POS 待清算转账手续费冲减收入（2026-11-27 M03 实证）：与 is_pos_transfer_fee_row
+        # 翻转配合，负收入归主营业务收入行，使经营流入与 M03 净额口径一致
+        "include_any": ["转账手续费"],
+    },
+    {
+        "kind": "income",
+        "category_name": "主营业务收入",
         "include_any": ["租金", "综合管理费", "物业", "固定点位"],
     },
     {
@@ -261,7 +268,7 @@ PRIMARY_RULES = [
         "row_key": "工程改造支出",
         "category_name": "工程改造支出",
         "include_all": ["茶马"],
-        "include_any": ["消防", "监控", "供电", "强电", "喷淋", "喷淋主管", "漏水修复"],
+        "include_any": ["消防", "监控", "供电", "强电", "喷淋", "喷淋主管", "漏水修复", "改造工程", "维修改造"],
         "exclude_any": ["绿化", "排水许可", "排水许可证", "物业服务费", "城投物业", "燃气", "烟道清洗"],
     },
     {
@@ -269,7 +276,7 @@ PRIMARY_RULES = [
         "row_key": "工程成本",
         "category_name": "工程成本",
         "include_all": ["园城"],
-        "include_any": ["消防", "监控", "供电", "强电", "喷淋", "喷淋主管", "漏水修复"],
+        "include_any": ["消防", "监控", "供电", "强电", "喷淋", "喷淋主管", "漏水修复", "改造工程", "维修改造"],
         "exclude_any": ["绿化", "排水许可", "排水许可证", "物业服务费", "城投物业", "燃气", "烟道清洗"],
     },
     {
@@ -323,6 +330,15 @@ PRIMARY_RULES = [
         "row_key": "物业成本",
         "category_name": "物业成本",
         "include_any": ["绿化养护", "排水许可", "排水许可证", "物业服务费", "城投物业"],
+    },
+    {
+        "kind": "expense",
+        "row_key": "行政费用",
+        "category_name": "行政费用",
+        # 接待来访支援人员用餐等接待性支出（2026-11-27 实证：国庆支援保安人员
+        # 用餐 5×960，此前被"保安"关键词吸入物业成本）
+        "include_any": ["用餐", "接待"],
+        "exclude_any": ["食堂"],
     },
     {
         "kind": "expense",
@@ -893,9 +909,27 @@ def run_autofill(config: RunConfig) -> RunResult:
         total_outflow_m03 = None
         if m03_data.get("operating_outflow") is not None:
             total_outflow_m03 = m03_data.get("operating_outflow", 0.0) + m03_data.get("investing_outflow", 0.0) + m03_data.get("financing_outflow", 0.0)
+        # POS 待清算转账手续费口径调节（2026-11-27 实证：807.87+273.62=1,081.49）：
+        # M03 将该手续费以净额冲减经营流入，模板按财务费用归口计入"其他业务支出"（经营流出）。
+        # 调节：M03 经营流入/流出各加回该手续费，与模板总额口径对齐；净增加额不受影响。
+        pos_transfer_fee = float(
+            classified.loc[
+                (classified["kind"] == "expense")
+                & (classified["category_name"] == "其他业务支出")
+                & classified["摘要"].astype(str).str.contains("转账手续费", na=False),
+                "amount_yuan",
+            ].sum()
+        )
+        m03_operating_inflow_adj = m03_data.get("operating_inflow")
+        if m03_operating_inflow_adj is not None and pos_transfer_fee:
+            m03_operating_inflow_adj = m03_operating_inflow_adj + pos_transfer_fee
+        total_outflow_m03_adj = total_outflow_m03
+        if total_outflow_m03_adj is not None and pos_transfer_fee:
+            total_outflow_m03_adj = total_outflow_m03_adj + pos_transfer_fee
+        m03_reconcile["pos_fee_adjust"] = pos_transfer_fee
         bridge_rows = [
-            ("经营活动现金流入小计", m03_data.get("operating_inflow"), income_op),
-            ("流出合计（经营+投资+筹资流出）", total_outflow_m03, expense_op),
+            ("经营活动现金流入小计", m03_operating_inflow_adj, income_op),
+            ("流出合计（经营+投资+筹资流出）", total_outflow_m03_adj, expense_op),
             ("非经营净额（内部往来/投资/筹资/汇率）", m03_data.get("nonop_net"), tool_nonop),
             ("现金及现金等价物净增加额", m03_data.get("net_increase"), income_all - expense_all),
         ]
@@ -1830,6 +1864,31 @@ def is_income_refund_row(row: pd.Series) -> bool:
     )
 
 
+def is_labor_cost_offset_row(row: pd.Series) -> bool:
+    """银行流入中属于"冲销往期人工成本"的行（如产假工资补偿款）。
+
+    M03 口径（2026-11-27 实证）：产假工资补偿款 34,703.45 当月仅此一笔流入，
+    实为冲销往期人工成本；M03 以负数冲减本期职工薪酬类流出而非计经营流入。
+    工具侧翻转为负支出、归人工成本行，与 M03 分项对账口径一致。
+    """
+    if str(row.get("kind")) != "income":
+        return False
+    text = str(row.get("摘要", ""))
+    return "产假" in text
+
+
+def is_pos_transfer_fee_row(row: pd.Series) -> bool:
+    """银行流出中属于"POS 待清算商户款项转账手续费"的行。
+
+    M03 口径（2026-11-27 实证）：该类手续费以净额冲减本期经营流入（销售商品收到的
+    现金），模板须同为负收入才能让"经营活动现金流出小计"与 M03 逐行一致；银行账户
+    管理费等常规手续费不属于此类，仍按财务费用归口计入其他业务支出。
+    """
+    if str(row.get("kind")) != "expense":
+        return False
+    return "转账手续费" in str(row.get("摘要", ""))
+
+
 def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConfig) -> pd.DataFrame:
     classified = df.copy()
     classified["ledger_side"] = classified["核算账簿"].apply(
@@ -1846,6 +1905,20 @@ def classify_transactions(df: pd.DataFrame, rules: pd.DataFrame, config: RunConf
         classified.loc[refund_mask, "kind"] = "income"
         classified.loc[refund_mask, "amount_yuan"] = -classified.loc[refund_mask, "amount_yuan"].astype(float)
         print(f"收入冲回翻转: {int(refund_mask.sum())} 笔（此前收入的误打款/待确认款项退回，冲减本期收入）")
+    # 人工成本冲销（2026-11-27 M03 实证）：产假工资补偿类银行流入翻转为负支出，
+    # 归人工成本行，与 M03 冲减职工薪酬口径一致
+    labor_offset_mask = classified.apply(is_labor_cost_offset_row, axis=1)
+    if labor_offset_mask.any():
+        classified.loc[labor_offset_mask, "kind"] = "expense"
+        classified.loc[labor_offset_mask, "amount_yuan"] = -classified.loc[labor_offset_mask, "amount_yuan"].astype(float)
+        print(f"人工成本冲销翻转: {int(labor_offset_mask.sum())} 笔（产假工资补偿，冲减本期人工成本）")
+    # POS 待清算转账手续费冲减收入（2026-11-27 M03 实证）：M03 以净额冲减经营流入，
+    # 工具侧翻转为负收入归主营业务收入行，使模板经营流出小计与 M03 逐行一致
+    pos_fee_mask = classified.apply(is_pos_transfer_fee_row, axis=1)
+    if pos_fee_mask.any():
+        classified.loc[pos_fee_mask, "kind"] = "income"
+        classified.loc[pos_fee_mask, "amount_yuan"] = -classified.loc[pos_fee_mask, "amount_yuan"].astype(float)
+        print(f"POS转账手续费冲减收入翻转: {int(pos_fee_mask.sum())} 笔（M03 净额口径）")
     # R-5：共享规则 tier 默认开（2026-10-01 裁决确认）；开启时从 <base_dir>/rules_shared
     # 加载，开关关闭则 shared_rules 为空列表，分类路径与接入前逐字节等价
     shared_rules: list[dict] = []
@@ -3071,6 +3144,13 @@ def write_markdown_report(
                     bridge_ok = False
                 lines.append(f"| {row['item']} | {tool_val:,.2f} | {m03_val:,.2f} | {diff:,.2f}{flag} |")
             lines.append("")
+            pos_fee_note = m03_reconcile.get("pos_fee_adjust") or 0
+            if pos_fee_note:
+                lines.append(
+                    f"> 注：M03 经营流入/流出已按 POS 待清算转账手续费 {pos_fee_note:,.2f} 元调节"
+                    "（M03 净额冲减经营流入口径 vs 模板财务费用归口计入其他业务支出），净增加额不受影响。"
+                )
+                lines.append("")
             if bridge_ok:
                 lines.append("> ✅ 分项桥接全部对平：工具经营流入/流出/非经营净额与 M03 分项一致（剩余差异为模板行归属口径，不影响小计）。")
             else:
@@ -3080,10 +3160,13 @@ def write_markdown_report(
         lines.append("|---|---:|---:|---:|")
         template_rev = m03_reconcile.get("template_revenue")
         m03_op_inflow = m03_reconcile.get("m03_operating_inflow")
+        pos_fee_adj = m03_reconcile.get("pos_fee_adjust") or 0
+        if m03_op_inflow is not None and pos_fee_adj:
+            m03_op_inflow = m03_op_inflow + pos_fee_adj
         if template_rev is not None and m03_op_inflow is not None:
-            diff = m03_reconcile.get("sales_diff")
-            diff_txt = f"{diff:,.0f}" if diff is not None else "-"
-            flag = " ⚠>2万" if diff is not None and abs(diff) > 20000 else ""
+            diff = template_rev - m03_op_inflow
+            diff_txt = f"{diff:,.0f}"
+            flag = " ⚠>2万" if abs(diff) > 20000 else ""
             lines.append(
                 f"| 经营收入（元） | {template_rev:,.0f} | {m03_op_inflow:,.0f} | {diff_txt}{flag} |"
             )
