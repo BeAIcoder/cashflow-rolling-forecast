@@ -127,3 +127,4 @@ python cashflow_autofill.py [选项]
 - 滚动填充不覆盖已有值单元格（含 SUM 公式行）
 - 金额单位：银行流水（元）-> 模板（万元），`round(x/10000, 2)`
 - 找不到实际列时跳过回填并提示；滚动填充 0 格或未识别上月模板时，控制台/报告/GUI 三处警告
+- 模块结构（2026-12-19）：分类规则引擎在 `cashflow_rules.py`（自 `cashflow_autofill.py` 拆分，同名函数/常量经导入回挂，原 `import cashflow_autofill` 调用方不受影响）；源文件发现在 `cashflow_file_discovery.py`（2026-10-01 拆分）

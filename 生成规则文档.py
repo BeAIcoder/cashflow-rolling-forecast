@@ -4,7 +4,7 @@
 用法: python 生成规则文档.py [输出路径]
 输出: 默认 V1 根目录 费用分类与抵消规则.md
 
-原则：正文中所有"规则表/映射表/关键词表"均由本脚本从 cashflow_autofill.py、
+原则：正文中所有"规则表/映射表/关键词表"均由本脚本从 cashflow_rules.py（经 cashflow_autofill 回挂）、
 分类规则列表.csv、rules_shared/classification_rules.json 实时提取；
 叙述性文字（原则、实证记录、操作流程）维护在本脚本的 PROSE 区，改叙述改这里，
 改规则改代码/CSV/JSON 后重跑本脚本即可。
@@ -94,7 +94,7 @@ def section_row_maps() -> str:
     lines += [
         "",
         "> 按账簿拆分口径（split_by_ledger）下，甲方收入落「甲方（业主方）|租金及物业」"
-        f"（租金类：{'、'.join(ca.OWNER_RENT_LIKE_CATEGORIES)}）或「甲方（业主方）|其他业务收入」，"
+        f"（租金类：{'、'.join(sorted(ca.OWNER_RENT_LIKE_CATEGORIES))}）或「甲方（业主方）|其他业务收入」，"
         "映射表见 OPERATOR_INCOME_ROW_MAP。",
         "",
         "### 2.2 支出类",
@@ -198,9 +198,9 @@ def section_csv_rules() -> str:
 def section_elimination() -> str:
     return f"""## 6. 抵消与清理规则（内部往来 / 冲回 / 镜像去重）
 
-> 本章规则全部实现在 `cashflow_autofill.py` 的 `should_exclude_transaction` /
-> `is_income_refund_row` / `classify_transactions` / `read_bank_ledger` 与
-> `apply_funding_plan` 中，变更时必须同步本章与 `注意事项.md` §9。
+> 本章规则全部实现在 `cashflow_rules.py` 的 `should_exclude_transaction` /
+> `is_income_refund_row` / `classify_transactions` 与 `cashflow_autofill.py` 的
+> `read_bank_ledger` / `apply_funding_plan` 中，变更时必须同步本章与 `注意事项.md` §9。
 
 ### 6.0 总原则
 
@@ -280,7 +280,7 @@ def section_changelog() -> str:
 def section_workflow() -> str:
     return """## 7. 规则变更流程（改完必须走一遍）
 
-1. **改规则**：一级规则改 `cashflow_autofill.py` 顶部 `PRIMARY_RULES`；共享类改
+1. **改规则**：一级规则改 `cashflow_rules.py` 的 `PRIMARY_RULES`（`cashflow_autofill.py` 导入回挂，接口不变）；共享类改
    `rules_shared/classification_rules.json`（改完在 `SHARED_TO_V1_CATEGORY_MAP` 裁决是否接线）；
    商户/供应商关键词改根目录 `分类规则列表.csv`（不要在月份目录放副本）。
 2. **重新生成本文档**：`python 生成规则文档.py`（表格自动同步，叙述改脚本 PROSE 区）。

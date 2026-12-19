@@ -15,9 +15,9 @@ classification_rules.json            （+ .sync_state.json 同步状态）
 ## V1 项目私有层（不进共享文件）
 
 以下为 V1 特有业务规则，保留在 V1 仓内自行维护：
-- **模板行键口径**：`EXPENSE_CSV_ROW_MAP`（cashflow_autofill.py:383，"乙方（云泰方）\|租金/物业" 等模板回填行位）
-- **私有规则条目**：工会划拨、待确认款项、茶马/园城等项目定制词（现分布于 `PRIMARY_RULES` 硬编码 :111 与 `分类规则列表.csv` 双 tier）
-- **加载逻辑**：CSV 层 `load_rule_table`（:1268）；共享层 `load_shared_rules`（:1275，R-5 接线）
+- **模板行键口径**：`EXPENSE_CSV_ROW_MAP`（cashflow_rules.py:342，"乙方（云泰方）\|租金/物业" 等模板回填行位）
+- **私有规则条目**：工会划拨、待确认款项、茶马/园城等项目定制词（现分布于 `PRIMARY_RULES` 硬编码 cashflow_rules.py:34 与 `分类规则列表.csv` 双 tier）
+- **加载逻辑**：CSV 层 `load_rule_table`（cashflow_rules.py:468）；共享层 `load_shared_rules`（cashflow_rules.py:481，R-5 接线）
 
 ## 引擎接线状态（R-5，已默认开启——2026-10-01 裁决确认）
 
@@ -29,7 +29,7 @@ JSON tier 同日转为默认开启。
   GUI：高级选项中的"接入共享规则库"复选框（默认勾选，可取消关闭）。
 - 开启时分类链为：排除规则 → 一级规则（PRIMARY_RULES）→ **共享规则 tier** → CSV 规则；
   关闭时与接入前逐字节等价（A/B 基线回归 311 笔零差异）。
-- 转译层：`SHARED_TO_V1_CATEGORY_MAP`（cashflow_autofill.py，已确认定稿）
+- 转译层：`SHARED_TO_V1_CATEGORY_MAP`（cashflow_rules.py:411，经 cashflow_autofill 回挂，已确认定稿）
   把 28 个共享类别裁决为 V1 行键——接线 21 类、不接线 7 类（经营收入/资金划拨/税金划拨/
   税金调整/押金类/计提确认类/折旧费用，理由见映射表尾注释）。
 - 加载：`load_shared_rules()`（保持 json 文档顺序即优先级；大小写不敏感匹配，
