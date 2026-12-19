@@ -1,0 +1,8 @@
+# 现金流滚动预测表自动化填报 V1 依赖清单
+# 安装：pip install -r requirements.txt
+# 说明：版本取自本机验证环境（D:/DevEnv/runtime/python，Python 3.13.15）实测安装版本钉死
+# - pandas / openpyxl：cashflow_autofill.py 主程序与 GUI、脚本直接依赖
+# - Markdown：仅 生成HTML.py（文档发布件生成）使用
+pandas==3.0.5
+openpyxl==3.1.5
+Markdown==3.10.3
